@@ -257,6 +257,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_profiles: {
+        Args: { _ids: string[] }
+        Returns: {
+          avatar_url: string
+          bio: string
+          display_name: string
+          id: string
+          username: string
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -274,6 +284,16 @@ export type Database = {
         Returns: undefined
       }
       my_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      search_profiles: {
+        Args: { _q: string }
+        Returns: {
+          avatar_url: string
+          bio: string
+          display_name: string
+          id: string
+          username: string
+        }[]
+      }
       set_user_admin: {
         Args: { _admin: boolean; _target: string }
         Returns: undefined

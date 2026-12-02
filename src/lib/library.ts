@@ -67,9 +67,7 @@ export const userSearchQuery = (q: string) => queryOptions({
   queryKey: ["user-search", q],
   queryFn: async (): Promise<PublicProfile[]> => {
     const term = q.trim().replace(/[%_,()]/g, "");
-    let req = supabase.from("profiles").select("id,username,display_name,bio,avatar_url").limit(30);
-    if (term) req = req.or(`username.ilike.%${term}%,display_name.ilike.%${term}%`);
-    const { data, error } = await req.order("created_at", { ascending: false });
+    const { data, error } = await supabase.rpc("search_profiles", { _q: term });
     if (error) throw error;
     return data ?? [];
   },
@@ -78,8 +76,8 @@ export const userSearchQuery = (q: string) => queryOptions({
 export const userQuery = (id: string) => queryOptions({
   queryKey: ["user", id],
   queryFn: async (): Promise<PublicProfile | null> => {
-    const { data } = await supabase.from("profiles").select("id,username,display_name,bio,avatar_url").eq("id", id).maybeSingle();
-    return data;
+    const { data } = await supabase.rpc("get_profiles", { _ids: [id] });
+    return data?.[0] ?? null;
   },
 });
 
@@ -87,7 +85,7 @@ export type SharedPlaylist = { id: string; name: string; user_id: string; is_pub
 
 async function withOwners(rows: any[]): Promise<SharedPlaylist[]> {
   const ids = [...new Set(rows.map((r) => r.user_id))];
-  const { data: owners } = ids.length ? await supabase.from("profiles").select("id,username,display_name,bio,avatar_url").in("id", ids) : { data: [] };
+  const { data: owners } = ids.length ? await supabase.rpc("get_profiles", { _ids: ids }) : { data: [] };
   const all: Track[] = [];
   const out = rows.map((r) => {
     const tracks = [...(r.playlist_tracks ?? [])].sort((a: any, b: any) => a.position - b.position).map((x: any) => x.tracks).filter((t: any) => t && !t.removed) as Track[];
