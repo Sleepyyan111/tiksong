@@ -43,6 +43,13 @@
       "when": 1796213342100,
       "tag": "0005_restrict_profiles_read",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796215139980,
+      "tag": "0006_restrict_roles_and_avatars",
+      "breakpoints": true
     }
   ]
 }

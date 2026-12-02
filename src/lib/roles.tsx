@@ -17,9 +17,8 @@ export const myStatusQuery = queryOptions({
 export const userRoleQuery = (id: string) => queryOptions({
   queryKey: ["user-role", id],
   queryFn: async (): Promise<Role> => {
-    const { data } = await supabase.from("user_roles").select("role").eq("user_id", id);
-    const roles = (data ?? []).map((r) => r.role);
-    return roles.includes("owner") ? "owner" : roles.includes("admin") ? "admin" : "user";
+    const { data } = await supabase.rpc("get_user_badge", { _user_id: id });
+    return data === "owner" || data === "admin" ? data : "user";
   },
   staleTime: 60_000,
 });
