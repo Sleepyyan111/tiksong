@@ -23,6 +23,7 @@ export type Database = {
           id: string
           target_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id: string
@@ -48,6 +49,7 @@ export type Database = {
           track_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           playlist_id: string
           position?: number
@@ -86,6 +88,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -113,6 +116,7 @@ export type Database = {
           id: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           bio?: string | null
@@ -137,6 +141,7 @@ export type Database = {
           playlist_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           playlist_id: string
@@ -173,6 +178,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           artist?: string | null
           audio_path: string
@@ -211,6 +217,7 @@ export type Database = {
           banned_by: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           banned_at?: string
           banned_by: string
@@ -230,6 +237,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -265,7 +273,7 @@ export type Database = {
         Args: { _remove_avatar: boolean; _target: string; _username: string }
         Returns: undefined
       }
-      my_status: { Args: never; Returns: Json }
+      my_status: { Args: Record<PropertyKey, never>; Returns: Json }
       set_user_admin: {
         Args: { _admin: boolean; _target: string }
         Returns: undefined
