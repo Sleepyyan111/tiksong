@@ -28,3 +28,4 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+- Roles live in public.user_roles (owner/admin/user); all moderation goes through SECURITY DEFINER RPCs (set_user_admin, set_user_ban, moderate_profile, staff_list_users) so permissions are enforced in the database, not the UI.

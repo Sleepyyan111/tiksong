@@ -72,7 +72,7 @@ function AdminPage() {
   );
 }
 
-type Pending = { title: string; body: string; run: () => Promise<{ error: { message: string } | null }>; ok: string } | null;
+type Pending = { title: string; body: string; run: () => PromiseLike<{ error: { message: string } | null }>; ok: string } | null;
 
 function UserDetail({ u, owner }: { u: StaffUser; owner: boolean }) {
   const qc = useQueryClient();
@@ -88,7 +88,7 @@ function UserDetail({ u, owner }: { u: StaffUser; owner: boolean }) {
       return signTracks((data ?? []) as Track[]);
     },
   });
-  const run = async (fn: () => Promise<{ error: { message: string } | null }>, ok: string) => {
+  const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => {
     const { error } = await fn();
     if (error) toast.error(error.message); else { toast.success(ok); qc.invalidateQueries({ queryKey: ["staff-users"] }); qc.invalidateQueries({ queryKey: ["user-role", u.id] }); }
   };
