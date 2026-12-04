@@ -5,41 +5,45 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Check, ClipboardPaste, Loader2, Pause, Play, X } from "lucide-react";
 import { importTikTok } from "@/lib/tiktok.functions";
+import { importSoundCloud, previewSoundCloud } from "@/lib/soundcloud.functions";
 import { resolveTikTok, type Resolved } from "@/lib/tiktok-resolve";
 import { supabase } from "@/integrations/supabase/client";
-import { extractTikTokUrl, formatTime } from "@/lib/tiktok-url";
+import { extractSoundCloudUrl, extractTikTokUrl, formatTime } from "@/lib/tiktok-url";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/import")({
   head: () => ({
     meta: [
       { title: "Import audio — Loop" },
-      { name: "description", content: "Paste a TikTok link and add its sound to your Song playlist." },
+      { name: "description", content: "Paste a TikTok or SoundCloud link and add its sound to your Song playlist." },
       { property: "og:title", content: "Import audio — Loop" },
-      { property: "og:description", content: "Paste a TikTok link and add its sound to your playlist." },
+      { property: "og:description", content: "Paste a TikTok or SoundCloud link and add its sound to your playlist." },
     ],
   }),
   component: ImportPage,
 });
 
-type Preview = Resolved & { alreadyImported: boolean };
+type Preview = Omit<Resolved, "audioUrl"> & { audioUrl: string | null; alreadyImported: boolean; source: "tiktok" | "soundcloud" };
 
 async function preview({ data }: { data: { url: string } }): Promise<Preview> {
   const r = await resolveTikTok(data.url);
   const { data: existing } = await supabase.from("tracks").select("id, removed").eq("tiktok_id", r.tiktokId).maybeSingle();
-  return { ...r, alreadyImported: !!existing && !existing.removed };
+  return { ...r, alreadyImported: !!existing && !existing.removed, source: "tiktok" };
 }
 
 function ImportPage() {
   const qc = useQueryClient();
   const doImport = useServerFn(importTikTok);
+  const scPreview = useServerFn(previewSoundCloud);
+  const scImport = useServerFn(importSoundCloud);
   const [text, setText] = useState("");
   const [stage, setStage] = useState<"idle" | "reading" | "preview" | "saving" | "done">("idle");
   const [data, setData] = useState<Preview | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const url = extractTikTokUrl(text);
+  const scUrl = extractSoundCloudUrl(text);
+  const url = extractTikTokUrl(text) ?? scUrl;
 
   useEffect(() => () => audio.current?.pause(), []);
 
@@ -56,7 +60,7 @@ function ImportPage() {
     setErr(null);
     setStage("reading");
     try {
-      const d = await preview({ data: { url } });
+      const d: Preview = scUrl ? { ...(await scPreview({ data: { url: scUrl } })), audioUrl: null, source: "soundcloud" } : await preview({ data: { url } });
       setData(d);
       setStage("preview");
     } catch (e) {
@@ -66,7 +70,7 @@ function ImportPage() {
   };
 
   const togglePreview = () => {
-    if (!data) return;
+    if (!data?.audioUrl) return;
     if (!audio.current) {
       audio.current = new Audio(data.audioUrl);
       audio.current.onended = () => setPreviewPlaying(false);
@@ -85,8 +89,8 @@ function ImportPage() {
     setPreviewPlaying(false);
     setStage("saving");
     try {
-      const { alreadyImported: _a, ...resolved } = data;
-      const r = await doImport({ data: resolved });
+      const { alreadyImported: _a, source, audioUrl, ...rest } = data;
+      const r = source === "soundcloud" ? await scImport({ data: { url: data.sourceUrl } }) : await doImport({ data: { ...rest, audioUrl: audioUrl! } });
       await qc.invalidateQueries({ queryKey: ["tracks"] });
       toast.success(r.duplicate ? "Already in Song" : "Added to Song");
       setStage("done");
@@ -110,14 +114,14 @@ function ImportPage() {
     <div className="pt-6">
       <div className="type-caption">Import</div>
       <h1 className="type-large mt-1">Import audio</h1>
-      <p className="type-meta mt-2">Paste a TikTok video link. The sound is saved as an MP3 to your Song playlist.</p>
+      <p className="type-meta mt-2">Paste a TikTok or SoundCloud link. The sound is saved to your Song playlist.</p>
 
       <div className="mt-6 rounded-2xl bg-card p-2 border border-border">
         <div className="flex items-center gap-2">
           <input
             value={text}
             onChange={(e) => { setText(e.target.value); setStage("idle"); setData(null); setErr(null); }}
-            placeholder="https://www.tiktok.com/@…/video/…"
+            placeholder="TikTok or SoundCloud link"
             inputMode="url"
             className="h-11 min-w-0 flex-1 bg-transparent px-3 text-sm font-medium outline-none placeholder:text-muted-foreground"
           />
@@ -130,7 +134,7 @@ function ImportPage() {
           )}
         </div>
       </div>
-      {text && !url && <p className="mt-2 px-1 type-meta text-destructive">That doesn't look like a TikTok link.</p>}
+      {text && !url && <p className="mt-2 px-1 type-meta text-destructive">That doesn't look like a TikTok or SoundCloud link.</p>}
 
       {stage === "idle" || stage === "reading" ? (
         <button
@@ -149,17 +153,17 @@ function ImportPage() {
           <div className="flex gap-4 p-4">
             <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-secondary">
               {data.coverUrl && <img src={data.coverUrl} alt="" className="h-full w-full object-cover" />}
-              <button aria-label="Preview" onClick={togglePreview} className="absolute inset-0 flex items-center justify-center bg-background/30">
+              {data.audioUrl && <button aria-label="Preview" onClick={togglePreview} className="absolute inset-0 flex items-center justify-center bg-background/30">
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background">
                   {previewPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
                 </span>
-              </button>
+              </button>}
             </div>
             <div className="min-w-0 flex-1">
               <div className="type-song line-clamp-2">{data.title}</div>
               <div className="type-meta mt-1 truncate">{data.artist}</div>
-              <div className="type-meta truncate">from @{data.creator}</div>
-              <div className="type-time mt-2">{data.duration ? formatTime(data.duration) : "—"} · MP3</div>
+              <div className="type-meta truncate">{data.source === "soundcloud" ? "SoundCloud · " : "from "}@{data.creator}</div>
+              <div className="type-time mt-2">{data.duration ? formatTime(data.duration) : "—"} · {data.source === "soundcloud" ? "SoundCloud" : "MP3"}</div>
             </div>
           </div>
           <div className="border-t border-border p-3">
@@ -176,7 +180,7 @@ function ImportPage() {
                 disabled={stage === "saving"}
                 className={cn("flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground")}
               >
-                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Downloading & saving…</> : "Add to Song"}
+                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Downloading & saving… (can take a minute)</> : "Add to Song"}
               </button>
             )}
           </div>
@@ -185,7 +189,7 @@ function ImportPage() {
 
       <div className="mt-10 type-meta">
         <div className="type-caption mb-2">Works with</div>
-        tiktok.com/@user/video/… · vm.tiktok.com/… · vt.tiktok.com/… · tiktok.com/t/…
+        tiktok.com/@user/video/… · vm.tiktok.com/… · vt.tiktok.com/… · tiktok.com/t/… · soundcloud.com/artist/track · on.soundcloud.com/…
       </div>
     </div>
   );

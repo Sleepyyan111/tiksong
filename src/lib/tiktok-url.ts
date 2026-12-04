@@ -13,6 +13,16 @@ export function extractTikTokUrl(input: string): string | null {
   return PATTERNS.some((p) => p.test(url)) ? url : null;
 }
 
+const SC = /^https?:\/\/((www\.|m\.)?soundcloud\.com\/[\w-]+\/[\w-]+|on\.soundcloud\.com\/[\w-]+)/i;
+
+/** Returns a SoundCloud track link found in the text, normalised to https without tracking params. */
+export function extractSoundCloudUrl(input: string): string | null {
+  const match = input.match(/https?:\/\/[^\s]+/);
+  if (!match) return null;
+  const url = match[0].replace(/[),.]+$/, "").split("?")[0]!.replace(/^http:/, "https:").replace("//m.soundcloud", "//soundcloud");
+  return SC.test(url) && !/\/sets\//.test(url) ? url : null;
+}
+
 export function formatTime(sec: number) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   const m = Math.floor(sec / 60);
