@@ -9,9 +9,9 @@ import { formatTime } from "@/lib/tiktok-url";
 export const Route = createFileRoute("/_authenticated/downloads")({
   head: () => ({
     meta: [
-      { title: "Downloads — Loop" },
+      { title: "Downloads — tiksong" },
       { name: "description", content: "Songs saved on this device for offline listening." },
-      { property: "og:title", content: "Downloads — Loop" },
+      { property: "og:title", content: "Downloads — tiksong" },
       { property: "og:description", content: "Songs saved on this device for offline listening." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

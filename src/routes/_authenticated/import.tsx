@@ -14,9 +14,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/import")({
   head: () => ({
     meta: [
-      { title: "Import audio — Loop" },
+      { title: "Import audio — tiksong" },
       { name: "description", content: "Paste a TikTok or SoundCloud link and add its sound to your Song playlist." },
-      { property: "og:title", content: "Import audio — Loop" },
+      { property: "og:title", content: "Import audio — tiksong" },
       { property: "og:description", content: "Paste a TikTok or SoundCloud link and add its sound to your playlist." },
     ],
   }),

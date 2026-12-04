@@ -8,10 +8,10 @@ import { AvatarImg } from "@/components/avatar-img";
 export const Route = createFileRoute("/_authenticated/users/")({
   head: () => ({
     meta: [
-      { title: "Find people — Loop" },
-      { name: "description", content: "Search Loop listeners by username or name." },
-      { property: "og:title", content: "Find people — Loop" },
-      { property: "og:description", content: "Search Loop listeners by username or name." },
+      { title: "Find people — tiksong" },
+      { name: "description", content: "Search tiksong listeners by username or name." },
+      { property: "og:title", content: "Find people — tiksong" },
+      { property: "og:description", content: "Search tiksong listeners by username or name." },
     ],
   }),
   component: UsersPage,

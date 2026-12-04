@@ -17,10 +17,10 @@ import {
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [
-      { title: "Moderation — Loop" },
-      { name: "description", content: "Owner dashboard and admin panel for Loop." },
-      { property: "og:title", content: "Moderation — Loop" },
-      { property: "og:description", content: "Owner dashboard and admin panel for Loop." },
+      { title: "Moderation — tiksong" },
+      { name: "description", content: "Owner dashboard and admin panel for tiksong." },
+      { property: "og:title", content: "Moderation — tiksong" },
+      { property: "og:description", content: "Owner dashboard and admin panel for tiksong." },
     ],
   }),
   component: AdminPage,

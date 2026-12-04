@@ -9,9 +9,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
     meta: [
-      { title: "Settings — Loop" },
+      { title: "Settings — tiksong" },
       { name: "description", content: "Theme, playback and account settings." },
-      { property: "og:title", content: "Settings — Loop" },
+      { property: "og:title", content: "Settings — tiksong" },
       { property: "og:description", content: "Theme, playback and account settings." },
     ],
   }),

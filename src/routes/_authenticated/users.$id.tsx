@@ -9,10 +9,10 @@ import { UserRoleBadge } from "@/lib/roles";
 export const Route = createFileRoute("/_authenticated/users/$id")({
   head: () => ({
     meta: [
-      { title: "Listener — Loop" },
-      { name: "description", content: "A Loop listener's profile." },
-      { property: "og:title", content: "Listener — Loop" },
-      { property: "og:description", content: "A Loop listener's profile." },
+      { title: "Listener — tiksong" },
+      { name: "description", content: "A tiksong listener's profile." },
+      { property: "og:title", content: "Listener — tiksong" },
+      { property: "og:description", content: "A tiksong listener's profile." },
     ],
   }),
   component: UserPage,

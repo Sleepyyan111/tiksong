@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Sign in — Loop" },
-      { name: "description", content: "Sign in to Loop, your personal player for TikTok sounds." },
-      { property: "og:title", content: "Sign in — Loop" },
+      { title: "Sign in — tiksong" },
+      { name: "description", content: "Sign in to tiksong, your personal player for TikTok sounds." },
+      { property: "og:title", content: "Sign in — tiksong" },
       { property: "og:description", content: "Your personal player for TikTok sounds." },
     ],
   }),
@@ -53,7 +53,7 @@ function AuthPage() {
       <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-primary opacity-30 blur-[120px]" />
       <div className="relative mx-auto w-full max-w-sm">
         <div className="mb-10">
-          <div className="type-caption text-primary">Loop</div>
+          <div className="type-caption text-primary">tiksong</div>
           <h1 className="type-large mt-3 text-[2.5rem]">The sounds you saved, finally in one place.</h1>
           <p className="type-body mt-4 text-muted-foreground">
             Paste any TikTok link, keep the audio, and listen like it's a real music library — synced across your devices.

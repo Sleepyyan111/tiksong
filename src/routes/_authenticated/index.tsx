@@ -18,9 +18,9 @@ import { AddToPlaylist } from "@/components/add-to-playlist";
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
     meta: [
-      { title: "Song — Loop" },
+      { title: "Song — tiksong" },
       { name: "description", content: "Your Song playlist of saved TikTok sounds." },
-      { property: "og:title", content: "Song — Loop" },
+      { property: "og:title", content: "Song — tiksong" },
       { property: "og:description", content: "Your Song playlist of saved TikTok sounds." },
     ],
   }),

@@ -21,7 +21,7 @@ function Layout() {
   if (status?.banned) return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-8 text-center">
       <h1 className="type-large">Account banned</h1>
-      <p className="type-meta">This account has been banned from Loop.</p>
+      <p className="type-meta">This account has been banned from tiksong.</p>
       <button onClick={() => supabase.auth.signOut()} className="rounded-xl border border-border px-4 py-2 text-sm font-semibold">Log out</button>
     </div>
   );

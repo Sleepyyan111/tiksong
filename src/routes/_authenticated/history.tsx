@@ -9,9 +9,9 @@ import { Cover } from "@/components/player-ui";
 export const Route = createFileRoute("/_authenticated/history")({
   head: () => ({
     meta: [
-      { title: "Import history — Loop" },
+      { title: "Import history — tiksong" },
       { name: "description", content: "Every TikTok sound you've imported." },
-      { property: "og:title", content: "Import history — Loop" },
+      { property: "og:title", content: "Import history — tiksong" },
       { property: "og:description", content: "Every TikTok sound you've imported." },
     ],
   }),

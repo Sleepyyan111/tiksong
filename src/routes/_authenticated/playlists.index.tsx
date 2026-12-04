@@ -10,9 +10,9 @@ import { Cover } from "@/components/player-ui";
 export const Route = createFileRoute("/_authenticated/playlists/")({
   head: () => ({
     meta: [
-      { title: "Playlists — Loop" },
+      { title: "Playlists — tiksong" },
       { name: "description", content: "Your custom playlists of saved TikTok sounds." },
-      { property: "og:title", content: "Playlists — Loop" },
+      { property: "og:title", content: "Playlists — tiksong" },
       { property: "og:description", content: "Your custom playlists of saved TikTok sounds." },
     ],
   }),

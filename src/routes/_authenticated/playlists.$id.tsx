@@ -14,9 +14,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/playlists/$id")({
   head: () => ({
     meta: [
-      { title: "Playlist — Loop" },
+      { title: "Playlist — tiksong" },
       { name: "description", content: "A playlist of saved TikTok sounds." },
-      { property: "og:title", content: "Playlist — Loop" },
+      { property: "og:title", content: "Playlist — tiksong" },
       { property: "og:description", content: "A playlist of saved TikTok sounds." },
     ],
   }),
