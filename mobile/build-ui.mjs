@@ -35,24 +35,25 @@ await writeFile(
 <style>${css}</style></head><body><div id="app"></div>
 <script>${javascript.replace(/<\/script/gi, "<\\/script")}</script></body></html>`,
 );
-await build({
-  root,
-  configFile: false,
-  publicDir: false,
-  plugins: [react()],
-  define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  build: {
-    outDir: out,
-    emptyOutDir: false,
-    target: ["safari16.4", "chrome111"],
-    lib: {
-      entry: path.join(root, "src/mobile/online-theme.ts"),
-      formats: ["iife"],
-      name: "TikSongOnlineTheme",
-      fileName: () => "online-theme.js",
+for (const entry of ["online-theme", "early-styles"])
+  await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    plugins: [react()],
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    build: {
+      outDir: out,
+      emptyOutDir: false,
+      target: ["safari16.4", "chrome111"],
+      lib: {
+        entry: path.join(root, "src/mobile", entry + ".ts"),
+        formats: ["iife"],
+        name: entry === "early-styles" ? "TikSongEarlyStyles" : "TikSongOnlineTheme",
+        fileName: () => entry + ".js",
+      },
     },
-  },
-});
+  });
 const login = await build({
   root,
   configFile: false,

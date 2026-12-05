@@ -49,7 +49,7 @@ export function MiniPlayer() {
         <div className="flex items-center gap-3 p-2 pr-3">
           <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => p.setNowPlayingOpen(true)}>
             <Cover track={p.current} className="h-11 w-11 shrink-0 rounded-lg" />
-            <div className="min-w-0">
+            <div key={p.current.id} className="player-track-details min-w-0">
               <div className="type-song truncate">{p.current.title}</div>
               <div className="type-meta truncate">{p.current.artist ?? p.current.creator}</div>
             </div>
@@ -153,7 +153,7 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
         </div>
 
         {showQueue && p.nowPlayingOpen ? (
-          <div className="mt-4 flex-1 overflow-y-auto">
+          <div className="player-queue mt-4 flex-1 overflow-y-auto">
             <div className="type-section mb-3">Up next</div>
             {p.queue.map((q) => (
               <button key={q.id} onClick={() => p.playTrack(q.id)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-accent/60">
@@ -169,13 +169,14 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
         ) : (
           <div className="flex flex-1 items-center justify-center py-6">
             <Cover
+              key={t?.id}
               track={t}
-              className="aspect-square w-[min(100%,42dvh)] rounded-xl border border-border"
+              className="player-track-art aspect-square w-[min(100%,42dvh)] rounded-xl border border-border"
             />
           </div>
         )}
 
-        <div className="mt-2">
+        <div key={t?.id} className="player-track-details mt-2">
           <div className="text-[1.375rem] font-bold leading-tight tracking-[-0.02em] line-clamp-2">{t?.title ?? "Nothing playing"}</div>
           <div className="type-body mt-1 text-muted-foreground truncate">{t?.artist ?? t?.creator ?? ""}</div>
         </div>

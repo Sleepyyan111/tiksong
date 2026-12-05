@@ -63,6 +63,7 @@ def main():
         (app / "Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
         shutil.copyfile(OUT / "online-theme.js", app / "online-theme.js")
+        shutil.copyfile(OUT / "early-styles.js", app / "early-styles.js")
         shutil.copyfile(OUT / "login.html", app / "login.html")
         shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
         for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:

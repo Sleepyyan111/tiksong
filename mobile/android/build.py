@@ -53,6 +53,7 @@ def main():
             folder.mkdir()
         shutil.copyfile(out / "device.html", assets / "device.html")
         shutil.copyfile(out / "online-theme.js", assets / "online-theme.js")
+        shutil.copyfile(out / "early-styles.js", assets / "early-styles.js")
         shutil.copyfile(out / "login.html", assets / "login.html")
         shutil.copyfile(ROOT / "mobile/auth-return.html", assets / "auth-return.html")
         run(build / ("aapt2" + EXE), "compile", "--dir", SRC / "res", "-o", work / "res.zip")

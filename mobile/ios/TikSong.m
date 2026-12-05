@@ -27,6 +27,9 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     config.allowsInlineMediaPlayback = YES;
     NSString *onlineTheme = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"online-theme" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
+    NSString *earlyStyles = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"early-styles" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
+    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:earlyStyles
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:onlineTheme
         injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:@"window.tikSongFilePlayer = true"

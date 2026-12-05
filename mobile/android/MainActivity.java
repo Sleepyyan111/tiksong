@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String devicePage;
     private String onlineTheme;
+    private String earlyStyles;
     private boolean cloud;
 
     @Override public void onCreate(Bundle state) {
@@ -46,8 +47,12 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageCommitVisible(WebView w, String url) {
+                if (cloud && url.startsWith(HOME)) w.evaluateJavascript(earlyStyles, null);
+            }
             @Override public void onPageFinished(WebView w, String url) {
-                if (cloud && url.startsWith(HOME)) w.evaluateJavascript(onlineTheme, null);
+                if (cloud && url.startsWith(HOME)) w.evaluateJavascript(
+                    earlyStyles + "\n" + onlineTheme, null);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
@@ -102,6 +107,7 @@ public final class MainActivity extends Activity {
         }
         devicePage = readAsset("device.html");
         onlineTheme = readAsset("online-theme.js");
+        earlyStyles = readAsset("early-styles.js");
         ConnectivityManager network = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         if (network.getActiveNetwork() == null) showDownloads();
         else openLibrary("");

@@ -1,0 +1,156 @@
+/* The publishing host adds this editor link to the online document. */
+#lovable-badge {
+  display: none !important;
+}
+
+@keyframes tiksong-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes tiksong-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes tiksong-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+nav.glass a {
+  position: relative;
+}
+nav.glass a::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.35);
+}
+nav.glass a[data-status="active"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --tiksong-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Route content moves independently of the persistent navigation and player. */
+  .mx-auto.min-h-screen.max-w-xl > :first-child,
+  .max-w-sm:has(> form) > :first-child,
+  .library-heading {
+    animation: tiksong-arrive 240ms var(--tiksong-ease) backwards;
+  }
+  .max-w-sm:has(> form) > form {
+    animation: tiksong-arrive 240ms 35ms var(--tiksong-ease) backwards;
+  }
+  .songs > li:nth-child(-n + 6) {
+    animation: tiksong-arrive 200ms var(--tiksong-ease) backwards;
+  }
+  .songs > li:nth-child(n + 3):nth-child(-n + 4) {
+    animation-delay: 24ms;
+  }
+  .songs > li:nth-child(n + 5):nth-child(-n + 6) {
+    animation-delay: 48ms;
+  }
+
+  nav.glass a::after,
+  nav.glass a > svg {
+    transition:
+      transform 190ms var(--tiksong-ease),
+      opacity 150ms ease-out;
+  }
+  nav.glass a[data-status="active"] > svg {
+    transform: translateY(-1px);
+  }
+
+  .mini-player,
+  .fixed.inset-x-0.z-30:has(button[aria-label="Next"]) {
+    animation: tiksong-arrive 220ms var(--tiksong-ease) backwards;
+  }
+  .fixed.inset-0[aria-hidden]:has(button[aria-label="Queue"]) {
+    transition:
+      translate 260ms var(--tiksong-ease),
+      transform 260ms var(--tiksong-ease);
+  }
+  .fixed.inset-0[aria-hidden="true"]:has(button[aria-label="Queue"]) {
+    transition-duration: 190ms;
+  }
+  .fixed.inset-0[aria-hidden="false"] .aspect-square {
+    scale: 0.96;
+    transition: scale 300ms var(--tiksong-ease);
+  }
+  .fixed.inset-0[aria-hidden="false"]:has(button[aria-label="Pause"]) .aspect-square {
+    scale: 1;
+  }
+  .player-track-details,
+  .player-track-art,
+  .active-mark,
+  .player-queue {
+    animation: tiksong-arrive 180ms var(--tiksong-ease) backwards;
+  }
+  .library-dialog[open] {
+    animation: tiksong-sheet 200ms var(--tiksong-ease);
+  }
+  .library-dialog[open]::backdrop {
+    animation: tiksong-fade 160ms ease-out;
+  }
+  :is(
+    .song .art,
+    .icon-button,
+    .play-all,
+    .filters button,
+    .cover-choice,
+    .fixed.inset-0[aria-hidden] button,
+    .fixed.inset-x-0.z-30 button
+  ) {
+    transition:
+      scale 140ms var(--tiksong-ease),
+      background-color 160ms,
+      color 160ms;
+  }
+  :is(
+    .song:active .art,
+    .icon-button:active,
+    .play-all:active,
+    .filters button:active,
+    .cover-choice:active,
+    .fixed.inset-0[aria-hidden] button:active,
+    .fixed.inset-x-0.z-30 button:active
+  ) {
+    scale: 0.96;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fixed.inset-0[aria-hidden],
+  nav.glass a,
+  .fixed.inset-x-0.z-30 button {
+    transition-duration: 0s !important;
+  }
+  .eq-bar {
+    animation: none !important;
+    transform: scaleY(0.65);
+  }
+}
