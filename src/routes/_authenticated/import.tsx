@@ -15,7 +15,7 @@ export const Route = createFileRoute("/_authenticated/import")({
   head: () => ({
     meta: [
       { title: "Import audio — tiksong" },
-      { name: "description", content: "Paste a TikTok or SoundCloud link and add its sound to your Song playlist." },
+      { name: "description", content: "Paste a TikTok or SoundCloud link and add its sound to your Saved playlist." },
       { property: "og:title", content: "Import audio — tiksong" },
       { property: "og:description", content: "Paste a TikTok or SoundCloud link and add its sound to your playlist." },
       { property: "og:type", content: "website" },
@@ -116,7 +116,7 @@ function ImportPage() {
       const r = source === "soundcloud" ? await scImport({ data: { url: data.sourceUrl } }) : audioUrl ? await doImport({ data: { ...rest, audioUrl } }) : null;
       if (!r) return;
       await qc.invalidateQueries({ queryKey: ["tracks"] });
-      toast.success(r.duplicate ? "Already in Song" : "Added to Song");
+      toast.success(r.duplicate ? "Already in Saved" : "Added to Saved");
       setStage("done");
     } catch (e) {
       setErr((e as Error).message);
@@ -132,7 +132,7 @@ function ImportPage() {
     <div className="pt-6">
       <div className="type-caption">Import</div>
       <h1 className="type-large mt-1">Import audio</h1>
-      <p className="type-meta mt-2">Paste a TikTok or SoundCloud link. The sound is saved to your Song playlist.</p>
+      <p className="type-meta mt-2">Paste a TikTok or SoundCloud link. The sound is saved to your Saved playlist.</p>
 
       <form onSubmit={(event) => { event.preventDefault(); if (stage === "idle") void fetchPreview(); }}>
       <div className="mt-6 rounded-2xl bg-card p-2 border border-border">
@@ -191,19 +191,19 @@ function ImportPage() {
           <div className="border-t border-border p-3">
             {stage === "done" ? (
                <div className="flex flex-wrap gap-2">
-                 <div role="status" className="flex h-11 w-full items-center justify-center gap-2 text-sm font-semibold text-primary"><Check className="h-4 w-4" /> Added to Song</div>
-                 <Button asChild variant="secondary" className="h-11 flex-1"><Link to="/">Open Song</Link></Button>
+                 <div role="status" className="flex h-11 w-full items-center justify-center gap-2 text-sm font-semibold text-primary"><Check className="h-4 w-4" /> Added to Saved</div>
+                 <Button asChild variant="secondary" className="h-11 flex-1"><Link to="/playlists/$id" params={{ id: "all" }}>Open Saved</Link></Button>
                  <Button onClick={reset} className="h-11 flex-1 text-sm font-semibold">Import another</Button>
               </div>
             ) : data.alreadyImported ? (
-               <div className="space-y-3 text-center"><p className="py-2 type-meta">This sound is already in your Song playlist.</p><Button variant="secondary" onClick={reset}>Import another</Button></div>
+               <div className="space-y-3 text-center"><p className="py-2 type-meta">This sound is already in your Saved playlist.</p><Button variant="secondary" onClick={reset}>Import another</Button></div>
             ) : (
               <Button
                 onClick={confirm}
                 disabled={stage === "saving"}
                 className="flex min-h-11 h-auto w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold whitespace-normal"
               >
-                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving audio…</> : err ? "Try again" : "Add to Song"}
+                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving audio…</> : err ? "Try again" : "Add to Saved"}
               </Button>
             )}
           </div>

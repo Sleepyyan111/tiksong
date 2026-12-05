@@ -9,6 +9,7 @@ import { tracksQuery } from "@/lib/tracks";
 import { usePlayer } from "@/lib/player";
 import { Cover, DownloadButton } from "@/components/player-ui";
 import { formatTime } from "@/lib/tiktok-url";
+import { SavedPlaylist } from "@/components/saved-playlist";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/playlists/$id")({
@@ -27,20 +28,22 @@ export const Route = createFileRoute("/_authenticated/playlists/$id")({
 
 function PlaylistDetail() {
   const { id } = Route.useParams();
+  return id === "all" ? <SavedPlaylist /> : <CustomPlaylist id={id} />;
+}
+
+function CustomPlaylist({ id }: { id: string }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const p = usePlayer();
   const { data: lists = [], isLoading } = useQuery(playlistsQuery);
   const { data: all = [] } = useQuery(tracksQuery);
-  const isAll = id === "all";
-  const list = isAll ? { id: "all", name: "All songs", is_public: false, track_ids: all.map((t) => t.id) } : lists.find((l) => l.id === id);
+  const list = lists.find((l) => l.id === id);
   const tracks = useMemo(() => (list?.track_ids ?? []).map((tid) => all.find((t) => t.id === tid)).filter((t) => t && !t.removed) as typeof all, [list, all]);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
 
   if (isLoading) return <p className="type-meta py-10 text-center">Loading…</p>;
   if (!list) return <SharedPlaylist id={id} />;
-  if (!list) return <div className="py-16 text-center"><p className="type-section">Playlist not found</p><Link to="/playlists" className="type-meta mt-2 underline">Back</Link></div>;
 
   const rename = async () => {
     const { error } = await supabase.from("playlists").update({ name: name.trim() || list.name }).eq("id", id);
@@ -73,19 +76,17 @@ function PlaylistDetail() {
           {editing ? (
             <input autoFocus defaultValue={list.name} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === "Enter" && rename()} className="type-large w-full rounded-lg bg-secondary px-2 outline-none" />
           ) : <h1 className="type-large truncate">{list.name}</h1>}
-          <p className="type-meta mt-1">{tracks.length} tracks{isAll ? " · every song you import" : list.is_public ? " · Public" : " · Private"}</p>
+          <p className="type-meta mt-1">{tracks.length} tracks{list.is_public ? " · Public" : " · Private"}</p>
         </div>
-        {!isAll && <>
         <button aria-label={list.is_public ? "Make private" : "Make public"} onClick={togglePublic} className="rounded-full bg-secondary p-2.5">{list.is_public ? <Globe className="h-4 w-4 text-primary" /> : <Lock className="h-4 w-4" />}</button>
         <button aria-label="Rename" onClick={() => { setName(list.name); setEditing(true); }} className="rounded-full bg-secondary p-2.5"><Pencil className="h-4 w-4" /></button>
         <button aria-label="Delete playlist" onClick={del} className="rounded-full bg-secondary p-2.5 text-destructive"><Trash2 className="h-4 w-4" /></button>
-        </>}
       </header>
       {tracks.length > 0 && (
         <button onClick={() => p.playTrack(tracks[0]!.id, tracks)} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground"><Play className="h-4 w-4 fill-current" /> Play</button>
       )}
       <div className="mt-3">
-        {tracks.length === 0 ? <p className="type-meta py-12 text-center">Empty — add songs from your Song list using the + list button.</p> : tracks.map((t) => (
+        {tracks.length === 0 ? <p className="type-meta py-12 text-center">Empty — add songs from Saved using the + list button.</p> : tracks.map((t) => (
           <div key={t.id} className="flex items-center gap-3 py-2">
             <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => p.playTrack(t.id, tracks)}>
               <Cover track={t} className="h-12 w-12 shrink-0 rounded-lg" />
@@ -95,7 +96,7 @@ function PlaylistDetail() {
               </div>
             </button>
             <DownloadButton track={t} />
-            {!isAll && <button aria-label="Remove from playlist" onClick={() => remove(t.id)} className="p-2 text-muted-foreground"><X className="h-4 w-4" /></button>}
+            <button aria-label="Remove from playlist" onClick={() => remove(t.id)} className="p-2 text-muted-foreground"><X className="h-4 w-4" /></button>
           </div>
         ))}
       </div>

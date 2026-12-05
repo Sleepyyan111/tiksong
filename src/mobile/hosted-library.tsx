@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { altStoreLink, assetURL } from "./releases";
 import { useReleaseUpdate } from "./use-release-update";
 import { bindCoverSwipe } from "../lib/cover-swipe";
+import { bindPlaylistNavigation, legacyTabs, openHostedTab } from "./playlist-navigation";
 
 const downloads = "app.tiksong.player://downloads";
 function MobileActions() {
@@ -22,14 +23,18 @@ function MobileActions() {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     let anchor: HTMLElement | null = null;
+    const navigation = bindPlaylistNavigation();
     const refresh = () => {
+      navigation.refresh();
       const path = location.pathname;
       const heading =
         path === "/auth"
           ? document.querySelector("form")
           : ["/settings", "/downloads"].includes(path)
             ? document.querySelector("h1")
-            : null;
+            : legacyTabs() && ["/", "/playlists/all"].includes(path)
+              ? document.querySelector("h1")?.closest("header")
+              : null;
       if (heading && heading.nextElementSibling === anchor && anchor) return;
       if (!heading && !anchor) return;
       anchor?.remove();
@@ -38,13 +43,18 @@ function MobileActions() {
       setSlot(anchor);
     };
     const network = () => setOnline(navigator.onLine);
-    const observer = new MutationObserver(refresh);
+    const observer = new MutationObserver((changes) => {
+      // Playback updates its artwork and clock independently of the library routes.
+      if (changes.some(({ target }) => !(target instanceof Element) ||
+        !target.closest('.fixed.inset-0[aria-hidden], .fixed.inset-x-0.z-30:not(nav), #tiksong-mobile-actions, .mobile-library-links'))) refresh();
+    });
     observer.observe(document.body, { childList: true, subtree: true });
     refresh();
     window.addEventListener("online", network);
     window.addEventListener("offline", network);
     return () => {
       observer.disconnect();
+      navigation.dispose();
       anchor?.remove();
       window.removeEventListener("online", network);
       window.removeEventListener("offline", network);
@@ -54,9 +64,12 @@ function MobileActions() {
     <>
       {slot &&
         createPortal(
-          <a href={downloads} style={{ display: "inline-block", padding: "12px 0", fontSize: 14 }}>
-            Saved music on this device
-          </a>,
+          <div className="mobile-library-links">
+            {location.pathname === "/" && <a href="/playlists" onClick={(event) => openHostedTab(event, "/playlists")}>Back to playlists</a>}
+            {location.pathname === "/playlists/all" && <a href="/" onClick={(event) => openHostedTab(event, "/")}>Organize songs</a>}
+            <a href={downloads}>{["/", "/playlists/all"].includes(location.pathname) ? "On this device" : "Saved music on this device"}</a>
+            {location.pathname === "/settings" && legacyTabs() && <a href="/downloads" onClick={(event) => openHostedTab(event, "/downloads")}>Manage downloads</a>}
+          </div>,
           slot,
         )}
       {(!online || update.version) && (

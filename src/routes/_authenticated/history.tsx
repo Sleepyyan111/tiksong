@@ -29,7 +29,7 @@ function HistoryPage() {
     const { error } = await supabase.from("tracks").update({ removed }).eq("id", t.id);
     if (error) { toast.error(error.message); return; }
     qc.invalidateQueries({ queryKey: ["tracks"] });
-    toast.success(removed ? "Removed from Song" : "Restored to Song");
+    toast.success(removed ? "Removed from Saved" : "Restored to Saved");
   };
 
   const purge = async (t: Track) => {
@@ -52,7 +52,7 @@ function HistoryPage() {
             <div className="min-w-0 flex-1">
               <div className="type-song truncate">{t.title}</div>
               <div className="type-meta truncate">@{t.creator ?? "unknown"} · {new Date(t.created_at).toLocaleDateString()}</div>
-              <span className={t.removed ? "type-caption" : "type-caption text-primary"}>{t.removed ? "Removed" : "In Song"}</span>
+              <span className={t.removed ? "type-caption" : "type-caption text-primary"}>{t.removed ? "Removed" : "In Saved"}</span>
             </div>
             {t.removed ? (
               <>

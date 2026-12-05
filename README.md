@@ -8,7 +8,7 @@ This project was built with [Lovable](https://lovable.dev).
 
 ## Mobile downloads
 
-TikSong opens directly to your online library, or the sign-in screen on a new device. **Continue with Google** opens a system browser sign-in sheet and returns the session to TikSong. Tap the download icon beside a song to keep it on this device. When the library is unreachable, the app opens saved music automatically. You can also open **Saved music on this device** from Settings or Downloads. Clearing app data removes your downloads.
+TikSong opens the **Song** tab with your playlists, or the sign-in screen on a new device. **Saved** is the default playlist for every song you import. **Continue with Google** opens a system browser sign-in sheet and returns the session to TikSong. Tap the download icon beside a song to keep it on this device. When the library is unreachable, the app opens saved music automatically. Open **On this device** inside Saved to reach your offline copies. Clearing app data removes your downloads.
 
 Saved music opens in an artwork grid. Use the list button beside the filters to change the layout. **Settings → Match song cover** is on by default and colors the playback controls from the selected track. Files imported in earlier versions remain available.
 

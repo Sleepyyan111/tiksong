@@ -2,6 +2,12 @@
 #lovable-badge {
   display: none !important;
 }
+nav[data-playlist-tabs] :is(a[href="/"], a[href="/downloads"]) { display: none; }
+nav[data-playlist-tabs] :is(a[href="/playlists"], a[href="/playlists/"]) { order: -1; }
+nav[data-song-active] :is(a[href="/playlists"], a[href="/playlists/"]) { color: var(--primary); }
+nav[data-song-active] :is(a[href="/playlists"], a[href="/playlists/"])::after { opacity: 1; transform: scaleX(1); }
+.mobile-library-links { display: flex; flex-wrap: wrap; gap: 16px; }
+.mobile-library-links a { display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; }
 
 /* Give the hosted volume slider the same touch area as the bundled player. */
 .fixed.inset-0[aria-hidden] [data-orientation="horizontal"]:has([role="slider"][aria-valuemax="1"]) {

@@ -120,7 +120,7 @@ const TrackList = memo(function TrackList({
   );
 });
 
-function Library() {
+function Library({ saved, setSaved }: { saved: boolean; setSaved: (open: boolean) => void }) {
   const { offline, bytes, loading, storageError, remove } = useDownloads();
   const player = usePlayer();
   const online = useOnline();
@@ -189,16 +189,18 @@ function Library() {
       </header>
       <section className="library-heading">
         <div>
-          <h1>Downloads</h1>
-          <p aria-live="polite">
-            {loading
-              ? "Opening library…"
-              : offline.length
-                ? `${offline.length} ${offline.length === 1 ? "track" : "tracks"} · ${formatBytes(bytes)}`
-                : "No saved tracks yet"}
-          </p>
+          <h1>{saved ? "Saved" : "Playlists"}</h1>
+          {saved && (
+            <p aria-live="polite">
+              {loading
+                ? "Opening library…"
+                : offline.length
+                  ? `${offline.length} ${offline.length === 1 ? "track" : "tracks"} · ${formatBytes(bytes)}`
+                  : "No saved tracks yet"}
+            </p>
+          )}
         </div>
-        {!!offline.length && (
+        {saved && !!offline.length && (
           <button className="play-all" onClick={() => player.playTrack(offline[0]!.id)}>
             <Play size={14} fill="currentColor" />
             Play all
@@ -217,15 +219,31 @@ function Library() {
           Offline
         </p>
       )}
-      {offline.length ? (
+      {!saved ? (
+        <button className="device-saved-playlist" onClick={() => setSaved(true)}>
+          <span className="playlist-icon">
+            <LibraryIcon size={24} />
+          </span>
+          <span>
+            <strong>Saved</strong>
+            <small>
+              {loading
+                ? "Loading…"
+                : offline.length +
+                  (offline.length === 1 ? " track" : " tracks") +
+                  " on this device"}
+            </small>
+          </span>
+        </button>
+      ) : offline.length ? (
         <>
           <label className="library-search">
             <Search size={17} />
             <input
-              aria-label="Search downloads"
+              aria-label="Search Saved"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Search downloads"
+              placeholder="Search Saved"
               type="search"
             />
           </label>
@@ -257,23 +275,6 @@ function Library() {
           ) : (
             <p className="feedback">No matching tracks.</p>
           )}
-          <nav className="device-dock" aria-label="Library navigation">
-            <button
-              aria-current="page"
-              onClick={() => {
-                setSource("All");
-                setFilter("");
-                window.scrollTo(0, 0);
-              }}
-            >
-              <LibraryIcon size={20} />
-              Library
-            </button>
-            <a href={cloud} onClick={openCloud} aria-label="Online library">
-              <Cloud size={21} />
-              Online
-            </a>
-          </nav>
         </>
       ) : (
         !loading &&
@@ -286,6 +287,24 @@ function Library() {
           </div>
         )
       )}
+      <nav className="device-dock" aria-label="Library navigation">
+        <button
+          aria-current="page"
+          onClick={() => {
+            setSaved(false);
+            setSource("All");
+            setFilter("");
+            window.scrollTo(0, 0);
+          }}
+        >
+          <LibraryIcon size={20} />
+          Song
+        </button>
+        <a href={cloud} onClick={openCloud} aria-label="Online library">
+          <Cloud size={21} />
+          Online
+        </a>
+      </nav>
       {message && (
         <p role="status" className="feedback">
           {message}
@@ -333,15 +352,24 @@ function Library() {
         <h3>Playback</h3>
         <label className="playback-setting">
           Fade out at song end
-          <input type="checkbox" checked={settings.crossfade}
-            onChange={(event) => update({ crossfade: event.target.checked })} />
+          <input
+            type="checkbox"
+            checked={settings.crossfade}
+            onChange={(event) => update({ crossfade: event.target.checked })}
+          />
         </label>
         {settings.crossfade && (
           <label className="playback-setting">
             Fade length · {settings.crossfadeSeconds}s
-            <input aria-label="Fade seconds" type="range" min={1} max={12} step={1}
+            <input
+              aria-label="Fade seconds"
+              type="range"
+              min={1}
+              max={12}
+              step={1}
               value={settings.crossfadeSeconds}
-              onChange={(event) => update({ crossfadeSeconds: Number(event.target.value) })} />
+              onChange={(event) => update({ crossfadeSeconds: Number(event.target.value) })}
+            />
           </label>
         )}
         <h3>App updates</h3>
@@ -398,21 +426,23 @@ function Library() {
 }
 
 export function DeviceLibrary() {
+  const [saved, setSaved] = useState(true);
   const { nowPlayingOpen, setNowPlayingOpen } = usePlayer();
   useEffect(() => {
     const close = (e: Event) => {
       const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
       if (dialog) dialog.close();
       else if (nowPlayingOpen) setNowPlayingOpen(false);
+      else if (saved) setSaved(false);
       else return;
       e.preventDefault();
     };
     window.addEventListener("tiksong-back", close);
     return () => window.removeEventListener("tiksong-back", close);
-  }, [nowPlayingOpen, setNowPlayingOpen]);
+  }, [nowPlayingOpen, setNowPlayingOpen, saved]);
   return (
     <>
-      <Library />
+      <Library saved={saved} setSaved={setSaved} />
       <MiniPlayer />
       <NowPlaying deviceOnly />
     </>

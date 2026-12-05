@@ -46,12 +46,12 @@ function PlaylistsPage() {
       <div className="mt-4">
         <Link to="/playlists/$id" params={{ id: "all" }} className="flex items-center gap-3 rounded-xl py-2">
           <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Library className="h-6 w-6" /></div>
-          <div className="min-w-0"><div className="type-song truncate">All songs</div><div className="type-meta">{tracks.filter((t) => !t.removed).length} tracks · Default</div></div>
+          <div className="min-w-0"><div className="type-song truncate">Saved</div><div className="type-meta">{tracks.filter((t) => !t.removed).length} tracks · Default</div></div>
         </Link>
         {isLoading ? <p className="type-meta py-10 text-center">Loading…</p> : data.length === 0 ? (
           <div className="py-16 text-center">
             <ListMusic className="mx-auto h-8 w-8 text-muted-foreground" />
-            <p className="type-section mt-3">No playlists yet</p>
+            <p className="type-section mt-3">No custom playlists yet</p>
             <p className="type-meta mt-1">Create one, then add songs with the + list button on any track.</p>
           </div>
         ) : data.map((p) => {
@@ -67,7 +67,7 @@ function PlaylistsPage() {
           );
         })}
       </div>
-      <SharedSection title="Saved" q={savedPlaylistsQuery} empty="Playlists you save from others show up here." />
+      <SharedSection title="Bookmarked playlists" q={savedPlaylistsQuery} empty="Playlists you save from others show up here." />
       <SharedSection title="Discover" q={discoverQuery()} empty="No public playlists from others yet." />
     </div>
   );

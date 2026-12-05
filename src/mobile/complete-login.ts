@@ -12,14 +12,14 @@ async function complete() {
       const timeout = window.setTimeout(() => location.replace(downloads), 7000);
       try {
         const { data } = await supabase.auth.getSession();
-        location.replace(data.session ? "https://tiksong.lovable.app/" : "https://tiksong.lovable.app/auth");
+        location.replace(data.session ? "https://tiksong.lovable.app/playlists" : "https://tiksong.lovable.app/auth");
       } finally { clearTimeout(timeout); }
       return;
     }
     const session = JSON.parse(atob(encoded));
     const { error } = await supabase.auth.setSession(session);
     if (error) throw error;
-    location.replace("https://tiksong.lovable.app/");
+    location.replace("https://tiksong.lovable.app/playlists");
   } catch {
     element.remove();
     document.querySelector("p")!.textContent = "Sign-in didn’t finish. Please try again.";

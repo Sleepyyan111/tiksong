@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { HardDriveDownload, RotateCw, Save, Trash2, X } from "lucide-react";
+import { ArrowLeft, HardDriveDownload, RotateCw, Save, Trash2, X } from "lucide-react";
 import { formatBytes, useDownloads } from "@/lib/downloads";
 import { usePlayer } from "@/lib/player";
 import { Cover } from "@/components/player-ui";
@@ -31,8 +31,8 @@ function DownloadsPage() {
 
   return (
     <div className="pt-6">
-      <div className="type-caption">On this device</div>
-      <h1 className="type-large mt-1">Downloads</h1>
+      <Link to="/playlists/$id" params={{ id: "all" }} className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground"><ArrowLeft className="h-4 w-4" /> Saved</Link>
+      <h1 className="type-large mt-1">On this device</h1>
       <p className="type-meta mt-1">
         {dl.offline.length} {dl.offline.length === 1 ? "track" : "tracks"} · {formatBytes(dl.bytes)}
         {quota?.quota ? ` · ${formatBytes(Math.max(0, quota.quota - quota.usage))} free` : ""}
