@@ -8,9 +8,9 @@ This project was built with [Lovable](https://lovable.dev).
 
 ## Mobile downloads
 
-The Android and iOS apps open to a bundled player. Use **Add audio files** to copy music from your phone, or open **Online library**, sign in and tap the download icon beside a song. **Device downloads** takes you back to your saved music. Downloads are stored on this device and can be played after a restart in airplane mode. Clearing app data removes them.
+TikSong opens directly to your online library, or the sign-in screen on a new device. **Continue with Google** opens a system browser sign-in sheet and returns the session to TikSong. Tap the download icon beside a song to keep it on this device. When the library is unreachable, the app opens saved music automatically. You can also open **Saved music on this device** from Settings or Downloads. Clearing app data removes your downloads.
 
-The library opens in an artwork grid. Use the list button beside the filters to change the layout. **Settings → Match song cover** is on by default and colors the playback controls from the selected track. TikSong reads embedded covers from local audio files, including files saved by earlier versions. A fixed accent can be selected in Settings.
+Saved music opens in an artwork grid. Use the list button beside the filters to change the layout. **Settings → Match song cover** is on by default and colors the playback controls from the selected track. Files imported in earlier versions remain available.
 
 The Android package is `dist/mobile/TikSong.apk` (Android 8 or later with an up-to-date System WebView). Open the APK on the device to install it.
 

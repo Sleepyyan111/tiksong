@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark light">
+<title>TikSong sign-in</title>
+<style>body{font:1rem system-ui;max-width:28rem;margin:18vh auto;padding:0 24px}a{color:inherit;line-height:3}</style>
+<h1>TikSong</h1><p role="status">Finishing sign-in…</p>
+<a href="app.tiksong.player://return" hidden>Return to TikSong</a>
+<script>
+(async () => {
+  const url = new URL(location.href);
+  const attempt = url.searchParams.get("attempt");
+  const params = new URLSearchParams(url.hash.slice(1));
+  for (const [key, value] of url.searchParams) if (!params.has(key)) params.set(key, value);
+  history.replaceState(null, "", "/finished");
+  const status = document.querySelector("p");
+  const link = document.querySelector("a");
+  try {
+    const state = params.get("state");
+    const access_token = params.get("access_token"), refresh_token = params.get("refresh_token");
+    if (!attempt || (state && state !== attempt) || params.has("error") || !access_token || !refresh_token) {
+      throw new Error();
+    }
+    const result = await fetch("/complete?attempt=" + encodeURIComponent(attempt), {
+      method: "POST", credentials: "omit", cache: "no-store",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({access_token, refresh_token})
+    });
+    if (!result.ok) throw new Error();
+    status.textContent = "Sign-in received. Return to your library.";
+    if (/Android/i.test(navigator.userAgent)) {
+      link.hidden = false;
+      location.replace(link.href);
+    }
+  } catch {
+    status.textContent = "Sign-in didn’t finish. Return to TikSong and try again.";
+    link.hidden = !/Android/i.test(navigator.userAgent);
+  }
+})();
+</script></html>

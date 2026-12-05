@@ -63,13 +63,15 @@ def main():
         (app / "Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
         shutil.copyfile(OUT / "online-theme.js", app / "online-theme.js")
+        shutil.copyfile(OUT / "login.html", app / "login.html")
+        shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
         for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:
             (app / (name + ".png")).write_bytes(icon(size))
-        frameworks = [arg for framework in ("UIKit", "Foundation", "WebKit", "AVFAudio", "CoreGraphics")
+        frameworks = [arg for framework in ("UIKit", "Foundation", "WebKit", "AVFAudio", "CoreGraphics", "SafariServices")
                       for arg in ("-framework", framework)]
         if mac:
             run("xcrun", "--sdk", "iphoneos", "clang", "-target", "arm64-apple-ios16.4", "-fobjc-arc",
-                "-fblocks", "-Os", SRC / "TikSong.m", *frameworks, "-o", app / "TikSong")
+                "-fblocks", "-Os", SRC / "TikSong.m", SRC / "BrowserLogin.m", *frameworks, "-o", app / "TikSong")
             sign = ["codesign", "--force", "--sign", args.identity or "-"]
             if args.profile:
                 profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", args.profile]))
@@ -90,10 +92,14 @@ def main():
         else:
             sdk = Path(os.environ["IPHONEOS_SDK"])
             version = plistlib.loads((sdk / "SDKSettings.plist").read_bytes())["Version"]
-            run(os.environ.get("CLANG", "clang"), "-target", "arm64-apple-ios16.4", "-isysroot", sdk,
-                "-fobjc-arc", "-fblocks", "-Os", "-c", SRC / "TikSong.m", "-o", work / "player.o")
+            objects = []
+            for name in ("TikSong", "BrowserLogin"):
+                obj = work / (name + ".o")
+                run(os.environ.get("CLANG", "clang"), "-target", "arm64-apple-ios16.4", "-isysroot", sdk,
+                    "-fobjc-arc", "-fblocks", "-Os", "-c", SRC / (name + ".m"), "-o", obj)
+                objects.append(obj)
             run(os.environ.get("LLD", "ld.lld"), "-flavor", "darwin", "-arch", "arm64", "-platform_version",
-                "ios", "16.4", version, "-syslibroot", sdk, "-o", app / "TikSong", work / "player.o",
+                "ios", "16.4", version, "-syslibroot", sdk, "-o", app / "TikSong", *objects,
                 *frameworks, "-lobjc", "-lSystem", "-adhoc_codesign", "-dead_strip")
             signer = os.environ.get("RCODESIGN", "rcodesign")
             run(signer, "sign", "--timestamp-url", "none", app)

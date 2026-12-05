@@ -1,13 +1,16 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <SafariServices/SafariServices.h>
+#import "BrowserLogin.h"
 #import <AVFoundation/AVAudioSession.h>
 
 static NSString *const LibraryOrigin = @"https://tiksong.lovable.app/";
 static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/releases/latest/download/altstore.json";
 
-@interface PlayerController : UIViewController <WKNavigationDelegate, WKDownloadDelegate, UIDocumentInteractionControllerDelegate>
+@interface PlayerController : UIViewController <WKNavigationDelegate, WKDownloadDelegate, UIDocumentInteractionControllerDelegate, SFSafariViewControllerDelegate>
 @property(nonatomic, strong) WKWebView *webView;
-@property(nonatomic, strong) UIButton *downloadsButton;
+@property(nonatomic, strong) BrowserLogin *login;
+@property(nonatomic, strong) SFSafariViewController *browser;
 @property(nonatomic, copy) NSString *deviceHTML;
 @property(nonatomic) BOOL browsingCloud;
 @property(nonatomic, strong) WKDownload *fileDownload;
@@ -35,46 +38,78 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     self.webView.backgroundColor = self.view.backgroundColor;
     self.webView.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
 
-    self.downloadsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.downloadsButton setTitle:@"‹   Device downloads" forState:UIControlStateNormal];
-    self.downloadsButton.tintColor = UIColor.whiteColor;
-    self.downloadsButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-    UIButtonConfiguration *buttonStyle = UIButtonConfiguration.plainButtonConfiguration;
-    buttonStyle.contentInsets = NSDirectionalEdgeInsetsMake(0, 16, 0, 0);
-    self.downloadsButton.configuration = buttonStyle;
-    NSLayoutConstraint *height = [self.downloadsButton.heightAnchor constraintGreaterThanOrEqualToConstant:44];
-    height.priority = UILayoutPriorityDefaultHigh;
-    height.active = YES;
-    [self.downloadsButton addTarget:self action:@selector(showDownloads) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.downloadsButton, self.webView]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
+    self.webView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.webView];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
+        [self.webView.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [self.webView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.webView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.webView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
     ]];
     self.deviceHTML = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"device" withExtension:@"html"]
                                                encoding:NSUTF8StringEncoding error:nil];
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
-    [self showDownloads];
+    [self openLibrary:nil];
 }
+- (void)openLibrary:(NSData *)session {
+    NSString *html = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"login" withExtension:@"html"]
+        encoding:NSUTF8StringEncoding error:nil];
+    html = [html stringByReplacingOccurrencesOfString:@"TIKSONG_SESSION_DATA" withString:session ? [session base64EncodedStringWithOptions:0] : @""];
+    self.browsingCloud = YES;
+    [self.webView loadHTMLString:html baseURL:[NSURL URLWithString:LibraryOrigin]];
+}
+- (void)startGoogle {
+    [self.login cancel];
+    self.login = [BrowserLogin new];
+    __weak PlayerController *weakSelf = self;
+    NSURL *url = [self.login startWithCompletion:^(NSData *session) {
+        PlayerController *owner = weakSelf;
+        if (!owner) return;
+        [owner.browser dismissViewControllerAnimated:YES completion:^{ if (!session) [owner loginUnavailable]; }];
+        owner.browser = nil;
+        owner.login = nil;
+        if (!session) return;
+        [owner openLibrary:session];
+    }];
+    if (!url) { [self loginUnavailable]; return; }
+    self.browser = [[SFSafariViewController alloc] initWithURL:url];
+    self.browser.delegate = self;
+    [self presentViewController:self.browser animated:YES completion:nil];
+}
+- (void)loginUnavailable {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Sign-in didn't finish" message:@"Try Continue with Google again." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)controller {
+    [self.login cancel]; self.login = nil; self.browser = nil;
+}
+- (void)dealloc { [_login cancel]; }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (void)showDownloads {
     self.browsingCloud = NO;
-    self.downloadsButton.hidden = YES;
     [self.webView stopLoading];
     [self.webView loadHTMLString:self.deviceHTML baseURL:[NSURL URLWithString:LibraryOrigin]];
 }
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
  decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
+    BOOL library = [url.scheme isEqualToString:@"https"] && [url.host isEqualToString:@"tiksong.lovable.app"] && !url.port;
+    BOOL top = !action.targetFrame || action.targetFrame.mainFrame;
+    if (top && self.browsingCloud && library && [url.path isEqualToString:@"/~oauth/initiate"]) {
+        for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
+            if ([item.name isEqual:@"provider"] && [item.value isEqual:@"google"]) {
+                decision(WKNavigationActionPolicyCancel); [self startGoogle]; return;
+            }
+        }
+    }
+    if (top && self.browsingCloud && [url.absoluteString isEqual:@"app.tiksong.player://downloads"]) {
+        decision(WKNavigationActionPolicyCancel); [self showDownloads]; return;
+    }
     if ([url.scheme isEqualToString:@"altstore-classic"] && [url.host isEqualToString:@"source"]) {
         decision(WKNavigationActionPolicyCancel);
-        if (self.browsingCloud || !action.sourceFrame.mainFrame || action.navigationType != WKNavigationTypeLinkActivated) return;
+        if (!action.sourceFrame.mainFrame || action.navigationType != WKNavigationTypeLinkActivated) return;
         NSURLComponents *source = [NSURLComponents componentsWithString:@"altstore-classic://source"];
         source.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:UpdateSource]];
         [[UIApplication sharedApplication] openURL:source.URL options:@{} completionHandler:^(BOOL opened) {
@@ -90,16 +125,17 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
         return;
     }
     if (action.shouldPerformDownload && [url.absoluteString hasPrefix:@"blob:https://tiksong.lovable.app/"]
-        && action.sourceFrame.mainFrame && !self.browsingCloud) {
+        && action.sourceFrame.mainFrame) {
         decision(self.fileDownload || self.preview ? WKNavigationActionPolicyCancel : WKNavigationActionPolicyDownload);
         return;
     }
     if (action.targetFrame && !action.targetFrame.mainFrame) { decision(WKNavigationActionPolicyAllow); return; }
-    BOOL library = [url.scheme isEqualToString:@"https"] && [url.host isEqualToString:@"tiksong.lovable.app"];
     if (library || [url.absoluteString isEqualToString:@"about:blank"]) {
+        if (!self.browsingCloud && library && action.navigationType == WKNavigationTypeLinkActivated && [url.absoluteString isEqual:LibraryOrigin]) {
+            decision(WKNavigationActionPolicyCancel); [self openLibrary:nil]; return;
+        }
         if (library && action.navigationType == WKNavigationTypeLinkActivated) {
             self.browsingCloud = YES;
-            self.downloadsButton.hidden = NO;
         }
         decision(WKNavigationActionPolicyAllow);
     } else {
@@ -153,10 +189,15 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
 - (void)cloudFailed {
     if (!self.browsingCloud) return;
     [self showDownloads];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Online library unavailable"
-        message:@"You can still listen to your downloads." preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+
+}
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+ decisionHandler:(void (^)(WKNavigationResponsePolicy))decision {
+    if (self.browsingCloud && response.forMainFrame && [response.response isKindOfClass:NSHTTPURLResponse.class]
+        && [(NSHTTPURLResponse *)response.response statusCode] >= 500) {
+        decision(WKNavigationResponsePolicyCancel); [self showDownloads]; return;
+    }
+    decision(WKNavigationResponsePolicyAllow);
 }
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if (error.code != NSURLErrorCancelled) [self cloudFailed];

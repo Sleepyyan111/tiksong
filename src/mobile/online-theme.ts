@@ -1,4 +1,5 @@
 import { applyCoverColor } from "../lib/cover-color";
+import { attachMobileActions } from "./hosted-library";
 
 // Installed apps can open an older hosted library. Use its visible mini-player
 // until that deployment supplies artwork tokens through PlayerProvider itself.
@@ -6,7 +7,7 @@ function enhanceHostedPlayer() {
   const root = document.documentElement;
   if (
     location.origin !== "https://tiksong.lovable.app" ||
-    root.hasAttribute("data-device-library") ||
+    root.matches("[data-device-library], [data-native-login]") ||
     root.dataset["tiksongTheme"] ||
     document.getElementById("tiksong-online-theme")
   )
@@ -71,3 +72,4 @@ function enhanceHostedPlayer() {
 }
 
 enhanceHostedPlayer();
+attachMobileActions();

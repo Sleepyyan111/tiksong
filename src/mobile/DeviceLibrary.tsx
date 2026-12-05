@@ -1,16 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   AudioLines,
   Cloud,
   Check,
   LayoutGrid,
   List,
   Library as LibraryIcon,
-  Plus,
   Settings2,
   X,
-  FilePlus2,
   Music2,
   Play,
   Search,
@@ -104,7 +101,7 @@ const TrackList = memo(function TrackList({
 });
 
 function Library() {
-  const { offline, bytes, loading, storageError, addFile, remove } = useDownloads();
+  const { offline, bytes, loading, storageError, remove } = useDownloads();
   const player = usePlayer();
   const online = useOnline();
   const release = useReleaseUpdate();
@@ -128,9 +125,7 @@ function Library() {
       localStorage.setItem("tm-library-layout", list ? "grid" : "list");
     } catch {}
   };
-  const picker = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState("");
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [removing, setRemoving] = useState<Track | null>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
@@ -151,39 +146,12 @@ function Library() {
     if (removing) confirmation.current?.showModal();
   }, [removing]);
 
-  const importFiles = async (files: File[]) => {
-    if (!files.length) return;
-    setBusy(true);
-    let saved = 0;
-    let failure = "";
-    for (const file of files) {
-      try {
-        await addFile(file);
-        saved++;
-      } catch (error) {
-        failure =
-          error instanceof DOMException && error.name === "QuotaExceededError"
-            ? "Device storage is full."
-            : error instanceof Error
-              ? error.message
-              : "Couldn’t save the file.";
-      }
-    }
-    setBusy(false);
-    setMessage(
-      [saved ? `Saved ${saved} ${saved === 1 ? "track" : "tracks"} on this device.` : "", failure]
-        .filter(Boolean)
-        .join(" "),
-    );
-  };
   const openCloud = (event: React.MouseEvent) => {
     if (!online) {
       event.preventDefault();
       setMessage("Reconnect to open your online library.");
     }
   };
-  const addDisabled = busy || loading || !!storageError;
-  const pick = () => picker.current?.click();
   return (
     <main className="device-library" data-has-tracks={!!offline.length}>
       <header className="mast">
@@ -229,18 +197,6 @@ function Library() {
           Offline
         </p>
       )}
-      <input
-        ref={picker}
-        type="file"
-        accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac,.aif,.aiff,.opus"
-        multiple
-        hidden
-        onChange={(e) => {
-          const files = Array.from(e.currentTarget.files ?? []);
-          e.currentTarget.value = "";
-          void importFiles(files);
-        }}
-      />
       {offline.length ? (
         <>
           <label className="library-search">
@@ -293,17 +249,6 @@ function Library() {
               <LibraryIcon size={20} />
               Library
             </button>
-            <button
-              className="dock-add"
-              disabled={addDisabled}
-              onClick={pick}
-              aria-label="Add audio files"
-            >
-              <span>
-                <Plus size={22} />
-              </span>
-              {busy ? "Saving…" : "Add files"}
-            </button>
             <a href={cloud} onClick={openCloud} aria-label="Online library">
               <Cloud size={21} />
               Online
@@ -313,22 +258,10 @@ function Library() {
       ) : (
         !loading &&
         !storageError && (
-          <div className="library-start">
-            <button className="start-card" disabled={addDisabled} onClick={pick}>
-              <span className="card-icons">
-                <FilePlus2 />
-                <Plus size={16} />
-              </span>
-              <strong>{busy ? "Saving…" : "Add audio files"}</strong>
-              <small>From this device</small>
-            </button>
-            <a className="start-card" href={cloud} onClick={openCloud}>
-              <span className="card-icons">
-                <Cloud />
-                <ArrowUpRight size={17} />
-              </span>
-              <strong>Online library</strong>
-              <small>TikTok &amp; SoundCloud</small>
+          <div className="empty-library">
+            <p>Save songs from your library to listen offline.</p>
+            <a href={cloud} onClick={openCloud}>
+              Open library
             </a>
           </div>
         )

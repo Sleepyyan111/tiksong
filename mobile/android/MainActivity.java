@@ -5,9 +5,9 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.ConnectivityManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.*;
@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://tiksong.lovable.app/";
     private static final int PICK_AUDIO = 10;
     private WebView web;
-    private Button libraryButton;
+    private BrowserLogin login;
     private ValueCallback<Uri[]> picker;
     private String devicePage;
     private String onlineTheme;
@@ -38,13 +38,6 @@ public final class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
-        libraryButton = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        libraryButton.setAllCaps(false);
-        libraryButton.setText("‹   Device downloads");
-        libraryButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        libraryButton.setTextColor(Color.WHITE);
-        libraryButton.setOnClickListener(v -> showDownloads());
-        root.addView(libraryButton, -1, Math.round(48 * getResources().getDisplayMetrics().density));
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(25, 26, 29));
         web.getSettings().setJavaScriptEnabled(true);
@@ -60,12 +53,19 @@ public final class MainActivity extends Activity {
                 if (!request.isForMainFrame()) return false;
                 Uri url = request.getUrl();
                 String version = UpdateActivity.releaseVersion(url);
-                if (!cloud && request.hasGesture() && version != null) {
+                if (request.hasGesture() && version != null) {
                     startActivity(new Intent(MainActivity.this, UpdateActivity.class).putExtra("version", version));
                     return true;
                 }
-                if ("https".equals(url.getScheme()) && "tiksong.lovable.app".equals(url.getHost())) {
-                    if (!cloud) { cloud = true; libraryButton.setVisibility(View.VISIBLE); }
+                if ("app.tiksong.player://downloads".equals(url.toString()) && cloud) {
+                    showDownloads(); return true;
+                }
+                if ("https".equals(url.getScheme()) && "tiksong.lovable.app".equals(url.getHost()) && url.getPort() == -1) {
+                    if (!cloud && HOME.equals(url.toString())) { openLibrary(""); return true; }
+                    if (cloud && "/~oauth/initiate".equals(url.getPath()) && "google".equals(url.getQueryParameter("provider"))) {
+                        signIn(); return true;
+                    }
+                    cloud = true;
                     return false;
                 }
                 if ("https".equals(url.getScheme())) {
@@ -73,6 +73,9 @@ public final class MainActivity extends Activity {
                     catch (ActivityNotFoundException e) { notice("No browser is available."); }
                 }
                 return true;
+            }
+            @Override public void onReceivedHttpError(WebView w, WebResourceRequest request, WebResourceResponse response) {
+                if (cloud && request.isForMainFrame() && response.getStatusCode() >= 500) showDownloads();
             }
             @Override public void onReceivedError(WebView w, WebResourceRequest request, WebResourceError error) {
                 if (cloud && request.isForMainFrame()) {
@@ -85,8 +88,7 @@ public final class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (picker != null) picker.onReceiveValue(null);
                 picker = callback;
-                Intent intent = cloud ? params.createIntent() : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                Intent intent = params.createIntent();
                 try { startActivityForResult(intent, PICK_AUDIO); }
                 catch (ActivityNotFoundException e) { callback.onReceiveValue(null); picker = null; notice("No audio file picker is available."); }
                 return true;
@@ -100,7 +102,31 @@ public final class MainActivity extends Activity {
         }
         devicePage = readAsset("device.html");
         onlineTheme = readAsset("online-theme.js");
-        showDownloads();
+        ConnectivityManager network = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        if (network.getActiveNetwork() == null) showDownloads();
+        else openLibrary("");
+    }
+
+    private void signIn() {
+        if (login != null) login.close();
+        try {
+            login = new BrowserLogin(readAsset("auth-return.html"), (attempt, session) -> runOnUiThread(() -> {
+                if (login != attempt || isDestroyed()) return;
+                login = null;
+                if (session == null) { notice("Sign-in expired. Try again."); return; }
+                String data = android.util.Base64.encodeToString(session.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+                openLibrary(data);
+            }));
+            Intent browser = new Intent(Intent.ACTION_VIEW, login.start());
+            Bundle tab = new Bundle();
+            tab.putBinder("android.support.customtabs.extra.SESSION", null);
+            browser.putExtras(tab);
+            startActivity(browser);
+        } catch (IOException | ActivityNotFoundException e) {
+            if (login != null) login.close();
+            login = null;
+            notice("Couldn't open Google sign-in. Please try again.");
+        }
     }
 
     private String readAsset(String name) {
@@ -112,9 +138,13 @@ public final class MainActivity extends Activity {
     }
 
     private void notice(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+    private void openLibrary(String session) {
+        cloud = true;
+        web.loadDataWithBaseURL(HOME, readAsset("login.html").replace("TIKSONG_SESSION_DATA", session),
+                "text/html", "UTF-8", HOME + "auth");
+    }
     private void showDownloads() {
         cloud = false;
-        libraryButton.setVisibility(View.GONE);
         web.stopLoading();
         // The bundled player and the first-party library share the same persistent download store.
         web.loadDataWithBaseURL(HOME, devicePage, "text/html", "UTF-8", HOME + "device");
@@ -134,12 +164,16 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed() { handleBack(); }
     private void handleBack() {
-        if (cloud) { showDownloads(); return; }
+        if (cloud) {
+            if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
+            return;
+        }
         web.evaluateJavascript("dispatchEvent(new Event('tiksong-back',{cancelable:true}))", result -> {
             if (!"false".equals(result)) moveTaskToBack(true);
         });
     }
     @Override protected void onDestroy() {
+        if (login != null) login.close();
         if (picker != null) picker.onReceiveValue(null);
         web.destroy();
         super.onDestroy();
