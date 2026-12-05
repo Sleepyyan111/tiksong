@@ -13,6 +13,8 @@ export const Route = createFileRoute("/_authenticated/settings")({
       { name: "description", content: "Theme, playback and account settings." },
       { property: "og:title", content: "Settings — tiksong" },
       { property: "og:description", content: "Theme, playback and account settings." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: SettingsPage,

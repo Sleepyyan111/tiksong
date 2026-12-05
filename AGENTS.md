@@ -29,3 +29,4 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 - Roles live in public.user_roles (owner/admin/user); all moderation goes through SECURITY DEFINER RPCs (set_user_admin, set_user_ban, moderate_profile, staff_list_users) so permissions are enforced in the database, not the UI.
+- Playback selection and volume fading use the browser-safe helpers in src/lib/playback.ts so playlist boundaries and transition behavior can be regression-tested without an audio device.

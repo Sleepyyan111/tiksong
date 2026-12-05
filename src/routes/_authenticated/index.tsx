@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { GripVertical, Plus, RefreshCw, Search, Trash2, Play, Shuffle, Download } from "lucide-react";
+import { GripVertical, Plus, RefreshCw, Search, Trash2, Play, Pause, Shuffle, Download, X } from "lucide-react";
 import { DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -14,6 +14,7 @@ import { formatTime } from "@/lib/tiktok-url";
 import { cn } from "@/lib/utils";
 import { useDownloads } from "@/lib/downloads";
 import { AddToPlaylist } from "@/components/add-to-playlist";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -22,6 +23,8 @@ export const Route = createFileRoute("/_authenticated/")({
       { name: "description", content: "Your Song playlist of saved TikTok sounds." },
       { property: "og:title", content: "Song — tiksong" },
       { property: "og:description", content: "Your Song playlist of saved TikTok sounds." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: PlaylistPage,
@@ -29,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/")({
 
 function PlaylistPage() {
   const qc = useQueryClient();
-  const { data = [], isLoading, refetch, isFetching } = useQuery(tracksQuery);
+  const { data = [], isLoading, isError, refetch, isFetching } = useQuery(tracksQuery);
   const player = usePlayer();
   const dl = useDownloads();
   const [q, setQ] = useState("");
@@ -46,8 +49,10 @@ function PlaylistPage() {
 
   const onDragEnd = async (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
+    const overId = e.over.id;
     const from = tracks.findIndex((t) => t.id === e.active.id);
-    const to = tracks.findIndex((t) => t.id === e.over!.id);
+    const to = tracks.findIndex((t) => t.id === overId);
+    if (from < 0 || to < 0) return;
     const moved = arrayMove(tracks, from, to);
     const before = moved[to - 1]?.position ?? (moved[to + 1]?.position ?? 0) - 2;
     const after = moved[to + 1]?.position ?? before + 2;
@@ -88,31 +93,32 @@ function PlaylistPage() {
             {tracks.length} {tracks.length === 1 ? "track" : "tracks"} · {Math.round(totalSec / 60)} min
           </p>
         </div>
-        <button aria-label="Refresh" onClick={refresh} className="rounded-full bg-secondary p-2.5">
+        <Button variant="ghost" aria-label="Refresh" onClick={refresh} className="rounded-full bg-secondary p-2.5">
           <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
-        </button>
+        </Button>
       </header>
 
       {tracks.length > 0 && (
         <div className="mt-5 flex gap-2">
-          <button
-            onClick={() => (player.current ? player.toggle() : player.playTrack(tracks[0]!.id))}
+          <Button variant="ghost"
+            onClick={() => { const first = tracks[0]; if (player.current) player.toggle(); else if (first) player.playTrack(first.id, tracks); }}
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
           >
-            <Play className="h-4 w-4 fill-current" /> {player.playing ? "Pause" : "Play"}
-          </button>
-          <button aria-label="Download all" onClick={() => dl.download(tracks)} className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-primary">
+            {player.playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />} {player.playing ? "Pause" : "Play"}
+          </Button>
+          <Button variant="ghost" aria-label="Download all" onClick={() => dl.download(tracks)} className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-primary">
             <Download className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             onClick={() => {
               if (!player.shuffle) player.toggleShuffle();
-              player.playTrack(tracks[Math.floor(Math.random() * tracks.length)]!.id);
+              const selected = tracks[Math.floor(Math.random() * tracks.length)];
+              if (selected) player.playTrack(selected.id, tracks);
             }}
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-secondary text-sm font-semibold text-primary"
           >
             <Shuffle className="h-4 w-4" /> Shuffle
-          </button>
+          </Button>
         </div>
       )}
 
@@ -120,23 +126,29 @@ function PlaylistPage() {
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
           value={q}
+          aria-label="Search Song"
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search Song"
-          className="h-10 w-full rounded-xl bg-secondary pl-9 pr-3 text-sm font-medium outline-none placeholder:text-muted-foreground"
+          className="h-10 w-full rounded-xl bg-secondary pl-9 pr-12 text-sm font-medium outline-none placeholder:text-muted-foreground"
         />
+        {q && <Button variant="ghost" size="icon" aria-label="Clear search" onClick={() => setQ("")} className="absolute right-1 top-1/2 -translate-y-1/2"><X /></Button>}
       </div>
 
       <div className="mt-3">
         {isLoading ? (
           <p className="type-meta py-10 text-center">Loading…</p>
+        ) : isError ? (
+          <div role="alert" className="py-12 text-center"><p className="type-section">Couldn’t load your songs</p><Button variant="secondary" onClick={refresh} className="mt-3">Try again</Button></div>
         ) : tracks.length === 0 ? (
           <div className="py-16 text-center">
             <p className="type-section">Your Song playlist is empty</p>
-            <p className="type-meta mt-1">Paste a TikTok link to add the first sound.</p>
+            <p className="type-meta mt-1">Paste a TikTok or SoundCloud link to add your first song.</p>
             <Link to="/import" className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground">
               <Plus className="h-4 w-4" /> Import audio
             </Link>
           </div>
+        ) : shown.length === 0 ? (
+          <div className="py-12 text-center"><p className="type-section">No matching songs</p><Button variant="link" onClick={() => setQ("")} className="mt-2">Clear search</Button></div>
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={shown.map((t) => t.id)} strategy={verticalListSortingStrategy}>
@@ -161,7 +173,7 @@ function Row({ track, disabled, onRemove }: { track: Track; disabled: boolean; o
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("group flex items-center gap-3 rounded-xl py-2 pl-1", isDragging && "relative z-10 bg-card shadow-xl")}
     >
-      <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => (active ? p.setNowPlayingOpen(true) : p.playTrack(track.id))}>
+      <Button variant="ghost" className="flex h-auto min-w-0 flex-1 items-center justify-start gap-3 p-0 text-left" onClick={() => (active ? p.setNowPlayingOpen(true) : p.playTrack(track.id))}>
         <div className="relative">
           <Cover track={track} className="h-12 w-12 shrink-0 rounded-lg" />
           {active && p.playing && (
@@ -175,16 +187,16 @@ function Row({ track, disabled, onRemove }: { track: Track; disabled: boolean; o
             {track.duration ? ` · ${formatTime(track.duration)}` : ""}
           </div>
         </div>
-      </button>
+      </Button>
       <AddToPlaylist trackId={track.id} />
       <DownloadButton track={track} className="opacity-80" />
-      <button aria-label="Remove" onClick={onRemove} className="p-2 text-muted-foreground opacity-60 hover:opacity-100">
+      <Button variant="ghost" aria-label="Remove" onClick={onRemove} className="p-2 text-muted-foreground opacity-60 hover:opacity-100">
         <Trash2 className="h-4 w-4" />
-      </button>
+      </Button>
       {!disabled && (
-        <button aria-label="Reorder" {...attributes} {...listeners} className="touch-none p-2 text-muted-foreground">
+        <Button variant="ghost" aria-label="Reorder" {...attributes} {...listeners} className="touch-none p-2 text-muted-foreground">
           <GripVertical className="h-4 w-4" />
-        </button>
+        </Button>
       )}
     </div>
   );

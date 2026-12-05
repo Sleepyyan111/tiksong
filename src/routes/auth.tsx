@@ -13,6 +13,8 @@ export const Route = createFileRoute("/auth")({
       { name: "description", content: "Sign in to tiksong, your personal player for TikTok sounds." },
       { property: "og:title", content: "Sign in — tiksong" },
       { property: "og:description", content: "Your personal player for TikTok sounds." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AuthPage,

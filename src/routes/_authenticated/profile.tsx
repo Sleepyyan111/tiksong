@@ -18,6 +18,8 @@ export const Route = createFileRoute("/_authenticated/profile")({
       { name: "description", content: "Your tiksong profile, username and stats." },
       { property: "og:title", content: "Profile — tiksong" },
       { property: "og:description", content: "Your tiksong profile, username and stats." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: ProfilePage,

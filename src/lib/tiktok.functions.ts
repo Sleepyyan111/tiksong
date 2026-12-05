@@ -26,7 +26,7 @@ export const importTikTok = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     const { data: existing } = await supabase
-      .from("tracks").select("id, removed").eq("tiktok_id", r.tiktokId).maybeSingle();
+      .from("tracks").select("id, removed").eq("tiktok_id", r.tiktokId).eq("user_id", userId).maybeSingle();
     if (existing && !existing.removed) return { id: existing.id, duplicate: true };
 
     const audioRes = await fetch(r.audioUrl, { headers: { "user-agent": "Mozilla/5.0" } });

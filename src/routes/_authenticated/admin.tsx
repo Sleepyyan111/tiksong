@@ -21,6 +21,8 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { name: "description", content: "Owner dashboard and admin panel for tiksong." },
       { property: "og:title", content: "Moderation — tiksong" },
       { property: "og:description", content: "Owner dashboard and admin panel for tiksong." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AdminPage,

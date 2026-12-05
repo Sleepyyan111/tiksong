@@ -12,6 +12,8 @@ export const Route = createFileRoute("/_authenticated/users/")({
       { name: "description", content: "Search tiksong listeners by username or name." },
       { property: "og:title", content: "Find people — tiksong" },
       { property: "og:description", content: "Search tiksong listeners by username or name." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: UsersPage,

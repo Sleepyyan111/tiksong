@@ -13,6 +13,8 @@ export const Route = createFileRoute("/_authenticated/users/$id")({
       { name: "description", content: "A tiksong listener's profile." },
       { property: "og:title", content: "Listener — tiksong" },
       { property: "og:description", content: "A tiksong listener's profile." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: UserPage,

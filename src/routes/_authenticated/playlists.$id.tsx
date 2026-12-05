@@ -18,6 +18,8 @@ export const Route = createFileRoute("/_authenticated/playlists/$id")({
       { name: "description", content: "A playlist of saved TikTok sounds." },
       { property: "og:title", content: "Playlist — tiksong" },
       { property: "og:description", content: "A playlist of saved TikTok sounds." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: PlaylistDetail,

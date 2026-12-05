@@ -13,6 +13,8 @@ export const Route = createFileRoute("/_authenticated/history")({
       { name: "description", content: "Every TikTok sound you've imported." },
       { property: "og:title", content: "Import history — tiksong" },
       { property: "og:description", content: "Every TikTok sound you've imported." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: HistoryPage,

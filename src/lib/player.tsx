@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { tracksQuery, type Track } from "./tracks";
 import { useSettings } from "./settings";
 import { useDownloads } from "./downloads";
+import { endVolume, playbackSelection } from "./playback";
 
 type Repeat = "off" | "all" | "one";
 type PlayerCtx = {
@@ -79,10 +80,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(
+    try { localStorage.setItem(
       KEY,
       JSON.stringify({ currentId, shuffle, repeat, volume, time: settings.resumePosition ? time : 0 }),
-    );
+    ); } catch { /* Playback still works when browser storage is unavailable. */ }
   }, [currentId, shuffle, repeat, volume, Math.floor(time / 5), settings.resumePosition]);
 
   // Two audio elements so the next song can fade in while the current one fades out.
@@ -90,7 +91,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   if (typeof window !== "undefined" && !pair.current.length) {
     pair.current = [new Audio(), new Audio()];
     pair.current.forEach((a) => (a.preload = "auto"));
-    audioRef.current = pair.current[0]!;
+    audioRef.current = pair.current[0] ?? null;
   }
   const fade = useRef<{ timer: number; old: HTMLAudioElement } | null>(null);
   const volRef = useRef(volume);
@@ -114,7 +115,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (restoredTime.current != null) {
       const t = restoredTime.current;
       restoredTime.current = null;
-      a.addEventListener("loadedmetadata", () => (a.currentTime = t), { once: true });
+      if (settings.resumePosition) a.addEventListener("loadedmetadata", () => (a.currentTime = Math.min(t, a.duration || t)), { once: true });
     }
   }, [current]);
 
@@ -125,13 +126,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playTrack = useCallback((id: string, context?: Track[]) => {
     stopFade();
     const a = audioRef.current;
-    if (context) setContextQueue(context);
-    const t = (context ?? queue).find((q) => q.id === id) ?? libraryQueue.find((q) => q.id === id);
-    if (!a || !t?.audioUrl) return;
+    const selection = playbackSelection(id, libraryQueue, queue, context);
+    if (!a || !selection?.track.audioUrl) return;
+    const t = selection.track;
+    setContextQueue(selection.context);
     restoredTime.current = null;
     loadedId.current = t.id;
-    a.src = t.audioUrl;
+    a.src = selection.audioUrl;
     a.volume = volRef.current;
+    setTime(0);
+    setDuration(0);
     setCurrentId(t.id);
     setError(null);
     a.play().catch((e) => setError(e.message));
@@ -161,18 +165,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const next = useCallback(() => {
     const id = pickNext(1);
-    if (id) playTrack(id);
-  }, [pickNext, playTrack]);
+    if (id) playTrack(id, contextQueue ?? undefined);
+  }, [pickNext, playTrack, contextQueue]);
 
   const prev = useCallback(() => {
     const a = audioRef.current;
     if (a && a.currentTime > 3) {
       a.currentTime = 0;
+      a.volume = volRef.current;
+      setTime(0);
       return;
     }
     const id = pickNext(-1);
-    if (id) playTrack(id);
-  }, [pickNext, playTrack]);
+    if (id) playTrack(id, contextQueue ?? undefined);
+  }, [pickNext, playTrack, contextQueue]);
 
   const toggle = useCallback(() => {
     const a = audioRef.current;
@@ -181,13 +187,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (queue[0]) playTrack(queue[0].id);
       return;
     }
-    if (a.paused) a.play().catch((e) => setError(e.message));
+    if (a.paused) { a.volume = volRef.current; a.play().catch((e) => setError(e.message)); }
     else { stopFade(); a.pause(); }
   }, [current, queue, playTrack]);
 
   const seek = useCallback((t: number) => {
     stopFade();
-    if (audioRef.current) { audioRef.current.currentTime = t; audioRef.current.volume = volRef.current; }
+    if (audioRef.current) {
+      const a = audioRef.current;
+      const target = Math.max(0, Math.min(t, Number.isFinite(a.duration) ? a.duration : t));
+      a.currentTime = target; a.volume = volRef.current; setTime(target);
+    }
   }, []);
 
   // audio events
@@ -195,10 +205,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   handlers.current.onTime = () => {
     const a = audioRef.current;
     const secs = settings.crossfadeSeconds;
-    if (!a || !settings.crossfade || a.paused || !a.duration || a.duration < secs * 2) return;
+    if (!a || a.paused) return;
     // Fade the volume down over the last few seconds, then the next song starts normally.
-    const left = a.duration - a.currentTime;
-    a.volume = left > secs ? volRef.current : volRef.current * Math.max(0, left / secs);
+    a.volume = endVolume(volRef.current, a.currentTime, a.duration, settings.crossfade, secs);
   };
   handlers.current.onEnded = () => {
     const id = pickNext(1, true);
@@ -206,8 +215,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (id === current?.id && audioRef.current) {
         audioRef.current.currentTime = 0;
         audioRef.current.volume = volRef.current;
-        audioRef.current.play();
-      } else playTrack(id);
+        audioRef.current.play().catch((e) => setError(e.message));
+      } else playTrack(id, contextQueue ?? undefined);
     } else setPlaying(false);
   };
 
@@ -235,7 +244,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       a.removeEventListener("error", onErr);
     };
     });
-    return () => cleanups.forEach((c) => c());
+    return () => {
+      cleanups.forEach((c) => c());
+      pair.current.forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
+    };
   }, []);
 
   // Media Session (lock screen / headphones)

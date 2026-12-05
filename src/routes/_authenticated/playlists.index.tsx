@@ -14,6 +14,8 @@ export const Route = createFileRoute("/_authenticated/playlists/")({
       { name: "description", content: "Your custom playlists of saved TikTok sounds." },
       { property: "og:title", content: "Playlists — tiksong" },
       { property: "og:description", content: "Your custom playlists of saved TikTok sounds." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: PlaylistsPage,

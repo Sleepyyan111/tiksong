@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -9,7 +9,7 @@ import { importSoundCloud, previewSoundCloud } from "@/lib/soundcloud.functions"
 import { resolveTikTok, type Resolved } from "@/lib/tiktok-resolve";
 import { supabase } from "@/integrations/supabase/client";
 import { extractSoundCloudUrl, extractTikTokUrl, formatTime } from "@/lib/tiktok-url";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/import")({
   head: () => ({
@@ -18,6 +18,8 @@ export const Route = createFileRoute("/_authenticated/import")({
       { name: "description", content: "Paste a TikTok or SoundCloud link and add its sound to your Song playlist." },
       { property: "og:title", content: "Import audio — tiksong" },
       { property: "og:description", content: "Paste a TikTok or SoundCloud link and add its sound to your playlist." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: ImportPage,
@@ -27,7 +29,10 @@ type Preview = Omit<Resolved, "audioUrl"> & { audioUrl: string | null; alreadyIm
 
 async function preview({ data }: { data: { url: string } }): Promise<Preview> {
   const r = await resolveTikTok(data.url);
-  const { data: existing } = await supabase.from("tracks").select("id, removed").eq("tiktok_id", r.tiktokId).maybeSingle();
+  const { data: session } = await supabase.auth.getUser();
+  if (!session.user) throw new Error("Please sign in again to import audio.");
+  const { data: existing, error } = await supabase.from("tracks").select("id, removed").eq("tiktok_id", r.tiktokId).eq("user_id", session.user.id).maybeSingle();
+  if (error) throw new Error("Couldn't check your library. Please try again.");
   return { ...r, alreadyImported: !!existing && !existing.removed, source: "tiktok" };
 }
 
@@ -42,28 +47,45 @@ function ImportPage() {
   const [err, setErr] = useState<string | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const request = useRef(0);
   const scUrl = extractSoundCloudUrl(text);
   const url = extractTikTokUrl(text) ?? scUrl;
 
-  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => () => { request.current += 1; audio.current?.pause(); }, []);
+
+  const stopPreview = () => {
+    audio.current?.pause();
+    audio.current = null;
+    setPreviewPlaying(false);
+  };
+
+  const changeText = (value: string) => {
+    request.current += 1;
+    stopPreview();
+    setText(value); setStage("idle"); setData(null); setErr(null);
+  };
 
   const paste = async () => {
     try {
-      setText(await navigator.clipboard.readText());
+      changeText(await navigator.clipboard.readText());
     } catch {
       toast.error("Clipboard access was blocked — long-press the field to paste.");
     }
   };
 
   const fetchPreview = async () => {
-    if (!url) return;
+    if (!url || stage === "reading" || stage === "saving") return;
+    const version = ++request.current;
+    stopPreview();
     setErr(null);
     setStage("reading");
     try {
       const d: Preview = scUrl ? { ...(await scPreview({ data: { url: scUrl } })), audioUrl: null, source: "soundcloud" } : await preview({ data: { url } });
+      if (version !== request.current) return;
       setData(d);
       setStage("preview");
     } catch (e) {
+      if (version !== request.current) return;
       setErr((e as Error).message);
       setStage("idle");
     }
@@ -84,13 +106,15 @@ function ImportPage() {
   };
 
   const confirm = async () => {
-    if (!url || !data) return;
+    if (!url || !data || stage === "saving") return;
     audio.current?.pause();
     setPreviewPlaying(false);
     setStage("saving");
     try {
       const { alreadyImported: _a, source, audioUrl, ...rest } = data;
-      const r = source === "soundcloud" ? await scImport({ data: { url: data.sourceUrl } }) : await doImport({ data: { ...rest, audioUrl: audioUrl! } });
+      if (source === "tiktok" && !audioUrl) throw new Error("Audio unavailable. Read the link again.");
+      const r = source === "soundcloud" ? await scImport({ data: { url: data.sourceUrl } }) : audioUrl ? await doImport({ data: { ...rest, audioUrl } }) : null;
+      if (!r) return;
       await qc.invalidateQueries({ queryKey: ["tracks"] });
       toast.success(r.duplicate ? "Already in Song" : "Added to Song");
       setStage("done");
@@ -101,13 +125,7 @@ function ImportPage() {
   };
 
   const reset = () => {
-    audio.current?.pause();
-    audio.current = null;
-    setPreviewPlaying(false);
-    setText("");
-    setData(null);
-    setErr(null);
-    setStage("idle");
+    changeText("");
   };
 
   return (
@@ -116,48 +134,52 @@ function ImportPage() {
       <h1 className="type-large mt-1">Import audio</h1>
       <p className="type-meta mt-2">Paste a TikTok or SoundCloud link. The sound is saved to your Song playlist.</p>
 
+      <form onSubmit={(event) => { event.preventDefault(); if (stage === "idle") void fetchPreview(); }}>
       <div className="mt-6 rounded-2xl bg-card p-2 border border-border">
         <div className="flex items-center gap-2">
           <input
             value={text}
-            onChange={(e) => { setText(e.target.value); setStage("idle"); setData(null); setErr(null); }}
+            onChange={(e) => changeText(e.target.value)}
+            aria-label="TikTok or SoundCloud link"
+            disabled={stage === "saving"}
             placeholder="TikTok or SoundCloud link"
             inputMode="url"
             className="h-11 min-w-0 flex-1 bg-transparent px-3 text-sm font-medium outline-none placeholder:text-muted-foreground"
           />
           {text ? (
-            <button aria-label="Clear" onClick={reset} className="p-2 text-muted-foreground"><X className="h-4 w-4" /></button>
+            <Button type="button" variant="ghost" size="icon" aria-label={stage === "reading" ? "Cancel reading" : "Clear"} disabled={stage === "saving"} onClick={reset} className="text-muted-foreground"><X className="h-4 w-4" /></Button>
           ) : (
-            <button onClick={paste} className="flex h-9 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-semibold">
+            <Button type="button" variant="secondary" onClick={paste} className="h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold">
               <ClipboardPaste className="h-3.5 w-3.5" /> Paste
-            </button>
+            </Button>
           )}
         </div>
       </div>
       {text && !url && <p className="mt-2 px-1 type-meta text-destructive">That doesn't look like a TikTok or SoundCloud link.</p>}
 
       {stage === "idle" || stage === "reading" ? (
-        <button
-          onClick={fetchPreview}
+        <Button
+          type="submit"
           disabled={!url || stage === "reading"}
           className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[0.9375rem] font-semibold text-primary-foreground disabled:opacity-40"
         >
           {stage === "reading" ? <><Loader2 className="h-4 w-4 animate-spin" /> Reading link…</> : "Import"}
-        </button>
+        </Button>
       ) : null}
+      </form>
 
-      {err && <p className="mt-4 rounded-xl bg-destructive/10 p-3 type-meta text-destructive">{err}</p>}
+      {err && <p role="alert" className="mt-4 rounded-xl bg-destructive/10 p-3 type-meta text-destructive">{err}</p>}
 
       {data && stage !== "idle" && stage !== "reading" && (
         <div className="mt-6 overflow-hidden rounded-2xl bg-card border border-border animate-in fade-in slide-in-from-bottom-2">
           <div className="flex gap-4 p-4">
             <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-secondary">
               {data.coverUrl && <img src={data.coverUrl} alt="" className="h-full w-full object-cover" />}
-              {data.audioUrl && <button aria-label="Preview" onClick={togglePreview} className="absolute inset-0 flex items-center justify-center bg-background/30">
+              {data.audioUrl && <Button variant="ghost" aria-label={previewPlaying ? "Pause preview" : "Play preview"} onClick={togglePreview} disabled={stage === "saving"} className="absolute inset-0 h-full w-full p-0 bg-background/30">
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background">
                   {previewPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
                 </span>
-              </button>}
+              </Button>}
             </div>
             <div className="min-w-0 flex-1">
               <div className="type-song line-clamp-2">{data.title}</div>
@@ -168,20 +190,21 @@ function ImportPage() {
           </div>
           <div className="border-t border-border p-3">
             {stage === "done" ? (
-              <div className="flex gap-2">
-                <div className="flex h-11 flex-1 items-center justify-center gap-2 text-sm font-semibold text-primary"><Check className="h-4 w-4" /> Added to Song</div>
-                <button onClick={reset} className="h-11 flex-1 rounded-xl bg-secondary text-sm font-semibold">Import another</button>
+               <div className="flex flex-wrap gap-2">
+                 <div role="status" className="flex h-11 w-full items-center justify-center gap-2 text-sm font-semibold text-primary"><Check className="h-4 w-4" /> Added to Song</div>
+                 <Button asChild variant="secondary" className="h-11 flex-1"><Link to="/">Open Song</Link></Button>
+                 <Button onClick={reset} className="h-11 flex-1 text-sm font-semibold">Import another</Button>
               </div>
             ) : data.alreadyImported ? (
-              <p className="py-2 text-center type-meta">This sound is already in your Song playlist.</p>
+               <div className="space-y-3 text-center"><p className="py-2 type-meta">This sound is already in your Song playlist.</p><Button variant="secondary" onClick={reset}>Import another</Button></div>
             ) : (
-              <button
+              <Button
                 onClick={confirm}
                 disabled={stage === "saving"}
-                className={cn("flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground")}
+                className="flex min-h-11 h-auto w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold whitespace-normal"
               >
-                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Downloading & saving… (can take a minute)</> : "Add to Song"}
-              </button>
+                {stage === "saving" ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving audio…</> : err ? "Try again" : "Add to Song"}
+              </Button>
             )}
           </div>
         </div>
