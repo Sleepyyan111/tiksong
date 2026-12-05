@@ -90,23 +90,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .fixed.inset-0[aria-hidden="false"] .flex:has(> .aspect-square)::before {
-    content: "";
-    position: absolute;
-    inset: 5% 0;
-    z-index: -1;
-    pointer-events: none;
-    background: radial-gradient(
-      ellipse at center,
-      color-mix(in srgb, var(--primary) 23%, transparent),
-      transparent 70%
-    );
-    opacity: 0;
-    transition: opacity 240ms ease-out;
-  }
-  .fixed.inset-0[data-cover-held][aria-hidden="false"] .flex:has(> .aspect-square)::before {
-    opacity: 1;
-  }
   .fixed.inset-0[aria-hidden="false"]
     button.text-primary:is([aria-label="Shuffle"], [aria-label="Repeat"], [aria-label="Queue"])
     svg {

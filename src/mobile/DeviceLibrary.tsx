@@ -39,6 +39,58 @@ function useOnline() {
   return online;
 }
 
+type SongActions = {
+  select: (id: string) => void;
+  remove: (track: Track) => void;
+};
+
+const SongTile = memo(function SongTile({
+  song,
+  current,
+  playing,
+  select,
+  remove,
+}: SongActions & {
+  song: Track;
+  current: boolean;
+  playing: boolean;
+}) {
+  return (
+    <li>
+      <button
+        className="song"
+        onClick={() => select(song.id)}
+        aria-current={current ? "true" : undefined}
+      >
+        <span className="art">
+          {song.coverUrl ? (
+            <img src={song.coverUrl} loading="lazy" decoding="async" alt="" />
+          ) : (
+            <span className="letter-cover" aria-hidden="true">
+              {Array.from(song.title.trim())[0]?.toUpperCase() || "♪"}
+            </span>
+          )}
+          {current && (
+            <span className="active-mark">{playing ? <Equalizer /> : <Music2 size={13} />}</span>
+          )}
+        </span>
+        <span className="song-info">
+          <strong>{song.title}</strong>
+          <small>
+            {song.artist ||
+              song.creator ||
+              (song.id.startsWith("device-") ? "Audio file" : "TikSong")}
+            {song.duration ? " · " + formatTime(song.duration) : ""}
+          </small>
+        </span>
+      </button>
+      <button aria-label={"Remove " + song.title} className="remove" onClick={() => remove(song)}>
+        <Trash2 size={17} />
+      </button>
+    </li>
+  );
+});
+
 const TrackList = memo(function TrackList({
   songs,
   current,
@@ -46,55 +98,23 @@ const TrackList = memo(function TrackList({
   remove,
   list,
   playing,
-}: {
+}: SongActions & {
   songs: Track[];
   list: boolean;
   playing: boolean;
   current?: string | undefined;
-  select: (id: string) => void;
-  remove: (track: Track) => void;
 }) {
   return (
     <ul className={list ? "songs as-list" : "songs"}>
       {songs.map((song) => (
-        <li key={song.id}>
-          <button
-            className="song"
-            onClick={() => select(song.id)}
-            aria-current={current === song.id ? "true" : undefined}
-          >
-            <span className="art">
-              {song.coverUrl ? (
-                <img src={song.coverUrl} loading="lazy" alt="" />
-              ) : (
-                <span className="letter-cover" aria-hidden="true">
-                  {Array.from(song.title.trim())[0]?.toUpperCase() || "♪"}
-                </span>
-              )}
-              {current === song.id && (
-                <span className="active-mark">
-                  {playing ? <Equalizer /> : <Music2 size={13} />}
-                </span>
-              )}
-            </span>
-            <span className="song-info">
-              <strong>{song.title}</strong>
-              <small>
-                {song.artist ||
-                  song.creator ||
-                  (song.id.startsWith("device-") ? "Audio file" : "TikSong")}
-                {song.duration ? " · " + formatTime(song.duration) : ""}
-              </small>
-            </span>
-          </button>
-          <button
-            aria-label={"Remove " + song.title}
-            className="remove"
-            onClick={() => remove(song)}
-          >
-            <Trash2 size={17} />
-          </button>
-        </li>
+        <SongTile
+          key={song.id}
+          song={song}
+          current={current === song.id}
+          playing={playing && current === song.id}
+          select={select}
+          remove={remove}
+        />
       ))}
     </ul>
   );

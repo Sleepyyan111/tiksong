@@ -171,7 +171,7 @@ function Row({ track, disabled, onRemove }: { track: Track; disabled: boolean; o
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn("group flex items-center gap-3 rounded-xl py-2 pl-1", isDragging && "relative z-10 bg-card shadow-xl")}
+      className={cn("song-glass-row group flex items-center gap-3 rounded-xl py-2 pl-1", isDragging && "relative z-10 bg-card")}
     >
       <Button variant="ghost" className="flex h-auto min-w-0 flex-1 items-center justify-start gap-3 p-0 text-left" onClick={() => (active ? p.setNowPlayingOpen(true) : p.playTrack(track.id))}>
         <div className="relative">

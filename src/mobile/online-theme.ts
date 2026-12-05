@@ -38,8 +38,13 @@ function enhanceHostedPlayer() {
       accent = JSON.parse(localStorage.getItem("tm-settings") || "{}").accent ?? "cover";
     } catch {}
     root.toggleAttribute("data-match-cover", accent === "cover");
-    const mini = document.querySelector('button[aria-label="Next"]')?.parentElement;
-    const url = mini?.querySelector("img")?.src;
+    const fullCover = document.querySelector<HTMLImageElement>(
+      '.fixed.inset-0[aria-hidden="false"] .aspect-square img',
+    );
+    const miniCover = document.querySelector<HTMLImageElement>(
+      '.fixed.inset-x-0.z-30:has(button[aria-label="Next"]) img',
+    );
+    const url = fullCover?.src ?? miniCover?.src;
     if (url !== artwork) {
       release?.();
       artwork = url;

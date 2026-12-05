@@ -131,6 +131,7 @@ export function bindCoverSwipe(
         if (element === preview) preview = undefined;
       }
     };
+    return animation;
   }
 
   function slide(element: HTMLElement, from: number, to: number, duration: number, remove = false) {
@@ -185,8 +186,11 @@ export function bindCoverSwipe(
     view.stage.append(element);
   }
 
-  function updatePreview(view: CoverView, offset: number) {
-    const direction = offset < 0 ? 1 : -1;
+  function updatePreview(
+    view: CoverView,
+    offset: number,
+    direction: SkipDirection = offset < 0 ? 1 : -1,
+  ) {
     if (preview?.dataset["direction"] !== String(direction)) {
       preview?.remove();
       preview = document.createElement("div");
@@ -196,6 +200,7 @@ export function bindCoverSwipe(
       if (url) {
         const image = new Image();
         image.alt = "";
+        image.decoding = "async";
         image.draggable = false;
         image.onerror = () => image.remove();
         image.src = url;
@@ -203,10 +208,17 @@ export function bindCoverSwipe(
       }
       positionLayer(preview, view);
     }
-    preview!.style.translate = px(direction * view.travel + offset);
+    const layer = preview!;
+    layer.style.translate = px(direction * view.travel + offset);
+    return layer;
   }
 
-  function transition(view: CoverView, direction: SkipDirection, offset: number) {
+  function transition(
+    view: CoverView,
+    direction: SkipDirection,
+    offset: number,
+    anticipate: boolean,
+  ) {
     if (motion.matches) return;
     const { art, stage, player, travel } = view;
     const copy = art.cloneNode(true) as HTMLElement;
@@ -220,8 +232,34 @@ export function bindCoverSwipe(
     pendingStage = stage;
     stage.setAttribute("data-swipe-pending", "");
     const deadline = performance.now() + 400;
+    const duration = 240;
+    const arrival: Keyframe[] = [
+      {
+        translate: px(direction * travel + offset),
+        rotate: direction * 2.5 + "deg",
+        opacity: 0.84,
+      },
+      { translate: "0px", rotate: "0deg", opacity: 1 },
+    ];
+    function moveOutgoing() {
+      return animate(
+        copy,
+        [
+          { translate: px(offset), rotate: tilt(offset, view.width) + "deg", opacity: 1 },
+          { translate: px(-direction * travel), rotate: -direction * 4 + "deg", opacity: 0.7 },
+        ],
+        duration,
+        true,
+      );
+    }
 
-    // Keep the dragged covers in place until the selection is committed, even on a busy WebView.
+    // Both layers start on release. The selected cover joins the preview's
+    // timeline even when the hosted library commits the song several frames later.
+    const flight = anticipate
+      ? animate(updatePreview(view, offset, direction), arrival, duration)
+      : undefined;
+    if (anticipate) moveOutgoing();
+
     function onSelection() {
       const incoming = stage.querySelector<HTMLElement>(":scope > .aspect-square");
       if (!incoming || !stage.isConnected || !player.matches(openPlayer) || motion.matches) {
@@ -235,34 +273,21 @@ export function bindCoverSwipe(
           frame = requestAnimationFrame(onSelection);
           return;
         }
-        showCover();
-        copy.remove();
-        echo = undefined;
-        settle(view, offset);
+        clearMotion();
+        settle(view, anticipate ? -direction * travel : offset);
         return;
       }
-      const remaining = direction * travel + offset;
+      const elapsed = Number(flight?.currentTime ?? 0);
+      if (flight) {
+        flight.cancel();
+        animations.delete(flight);
+      }
       showCover();
       preview?.remove();
       preview = undefined;
       view.credits?.style.removeProperty("translate");
-      animate(
-        copy,
-        [
-          { translate: px(offset), rotate: tilt(offset, view.width) + "deg", opacity: 1 },
-          { translate: px(-direction * travel), rotate: -direction * 4 + "deg", opacity: 0.7 },
-        ],
-        335,
-        true,
-      );
-      animate(
-        incoming,
-        [
-          { translate: px(remaining), rotate: direction * 2.5 + "deg", opacity: 0.82 },
-          { translate: "0px", rotate: "0deg", opacity: 1 },
-        ],
-        355,
-      );
+      if (!anticipate) moveOutgoing();
+      if (elapsed < duration) animate(incoming, arrival, duration).currentTime = elapsed;
       const credits = stage.nextElementSibling;
       if (credits instanceof HTMLElement) {
         Array.from(credits.children)
@@ -278,9 +303,9 @@ export function bindCoverSwipe(
                   },
                   { translate: "0px", opacity: 1 },
                 ],
-                280,
+                200,
                 false,
-                index * 36,
+                index * 18,
               );
           });
       }
@@ -306,7 +331,7 @@ export function bindCoverSwipe(
   root.addEventListener("dragstart", suppressArtworkMenu, options);
 
   function commit(view: CoverView, direction: SkipDirection, offset: number) {
-    transition(view, direction, offset);
+    transition(view, direction, offset, true);
     view.art.style.removeProperty("translate");
     view.credits?.style.removeProperty("translate");
     lastSkip = { player: view.player, key: view.key, deadline: performance.now() + 500 };
@@ -521,7 +546,18 @@ export function bindCoverSwipe(
       if (art?.parentElement) {
         cancelDrag();
         clearMotion();
-        transition(measure(player, art.parentElement, art), label === "Next" ? 1 : -1, 0);
+        if (player.dataset["coverPlayer"] === "unavailable") return;
+        if (
+          label === "Previous" &&
+          Number(player.querySelector('[role="slider"]')?.getAttribute("aria-valuenow")) > 3
+        )
+          return;
+        transition(
+          measure(player, art.parentElement, art),
+          label === "Next" ? 1 : -1,
+          0,
+          label === "Next",
+        );
       }
     },
     { ...options, capture: true },

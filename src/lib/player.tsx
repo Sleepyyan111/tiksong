@@ -103,7 +103,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     };
   }, [restored, storageKey, currentId, shuffle, repeat, volume, Math.floor(time / 5), playing, settings.resumePosition]);
 
-  // Two audio elements so the next song can fade in while the current one fades out.
+  // The spare element can buffer the next downloaded track without disturbing playback.
   const pair = useRef<HTMLAudioElement[]>([]);
   if (typeof window !== "undefined" && !pair.current.length) {
     pair.current = [new Audio(), new Audio()];
@@ -155,26 +155,64 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     if (audioRef.current && !fade.current) audioRef.current.volume = volume;
   }, [volume]);
 
+  useEffect(() => {
+    if (!deviceOnly) return;
+    const active = audioRef.current;
+    const standby = pair.current.find((element) => element !== active);
+    if (!active || !standby) return;
+    const index = queue.findIndex((track) => track.id === current?.id);
+    const next = index >= 0 && !shuffle && queue.length > 1 ? queue[(index + 1) % queue.length] : undefined;
+    const url = next && dl.localUrl(next.id).audio;
+    if (standby.getAttribute("src") === (url ?? null) && !standby.error) {
+      if (url && standby.currentTime > 0) standby.currentTime = 0;
+      return;
+    }
+    if (standby.hasAttribute("src")) {
+      standby.removeAttribute("src");
+      standby.load();
+    }
+    if (!url) return;
+    const prepare = () => { if (audioRef.current === active) standby.src = url; };
+    if (!active.paused && active.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) prepare();
+    else active.addEventListener("playing", prepare, { once: true });
+    return () => active.removeEventListener("playing", prepare);
+  }, [deviceOnly, queue, current?.id, shuffle, dl.localUrl]);
+
   const playTrack = useCallback((id: string, context?: Track[]) => {
     stopFade();
-    const a = audioRef.current;
+    const previous = audioRef.current;
     const selection = playbackSelection(id, libraryQueue, queue, context);
-    if (!a || !selection?.track.audioUrl) return;
+    if (!previous || !selection?.track.audioUrl) return;
     const t = selection.track;
+    const url = dl.localUrl(t.id).audio ?? selection.audioUrl;
+    const prepared = deviceOnly && pair.current.find((element) =>
+      element !== previous && element.getAttribute("src") === url && !element.error &&
+      element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && element.currentTime === 0);
+    const a = prepared || previous;
     setContextQueue(selection.context);
     restoredTime.current = null;
     loadedId.current = t.id;
-    a.src = dl.localUrl(t.id).audio ?? selection.audioUrl;
+    if (prepared) { audioRef.current = a; previous.pause(); }
+    else a.src = url;
     a.volume = volRef.current;
     setTime(0);
-    setDuration(0);
+    setDuration(prepared && Number.isFinite(a.duration) ? a.duration : 0);
     setCurrentId(t.id);
     setError(null);
     a.play().catch((e) => {
       // Another skip can replace the source before the previous play request settles.
-      if (e.name !== "AbortError" && loadedId.current === t.id && audioRef.current === a) setError(e.message);
+      if (e.name === "AbortError" || loadedId.current !== t.id || audioRef.current !== a) return;
+      if (prepared && e.name === "NotAllowedError") {
+        // Some WebViews tie automatic playback permission to the original element.
+        audioRef.current = previous;
+        previous.src = url;
+        previous.volume = volRef.current;
+        previous.play().catch((error) => {
+          if (error.name !== "AbortError" && loadedId.current === t.id && audioRef.current === previous) setError(error.message);
+        });
+      } else setError(e.message);
     });
-  }, [queue, libraryQueue, dl.localUrl]);
+  }, [deviceOnly, queue, libraryQueue, dl.localUrl]);
 
   const pickNext = useCallback(
     (dir: 1 | -1, auto = false) => {

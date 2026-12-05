@@ -11,13 +11,14 @@ import type { Track } from "@/lib/tracks";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { bindCoverSwipe, type SkipDirection } from "@/lib/cover-swipe";
 import "./cover-swipe.css";
+import "./song-glass.css";
 import { useDownloads } from "@/lib/downloads";
 
 export function Cover({ track, className }: { track: Track | null; className?: string }) {
   return (
-    <div className={cn("relative overflow-hidden bg-secondary", className)}>
+    <div className={cn("song-cover relative overflow-hidden bg-secondary", className)}>
       {track?.coverUrl ? (
-        <img src={track.coverUrl} alt="" className="h-full w-full object-cover" />
+        <img src={track.coverUrl} alt="" decoding="async" className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-muted-foreground">
           <Music2 className="h-1/3 w-1/3" strokeWidth={1.5} />
@@ -45,7 +46,7 @@ export function MiniPlayer() {
   return (
     <div className="mini-player fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 px-3">
       <div
-        className="mx-auto max-w-xl overflow-hidden rounded-xl border border-border shadow-lg"
+        className="mx-auto max-w-xl overflow-hidden rounded-xl border border-border"
         style={{ backgroundColor: `color-mix(in srgb, ${settings.playerColor || "var(--artwork-color,var(--card))"} ${settings.playerColor ? 40 : 12}%, var(--card))` }}
       >
         <div className="flex items-center gap-3 p-2 pr-3">

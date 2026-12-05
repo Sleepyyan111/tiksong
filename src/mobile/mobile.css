@@ -199,7 +199,7 @@ a:focus-visible,
 }
 .song-info {
   display: block;
-  padding: 9px 31px 0 1px;
+  padding: 10px 38px 11px 11px;
   min-width: 0;
 }
 .song-info > * {
@@ -231,6 +231,7 @@ a:focus-visible,
 }
 .active-mark {
   position: absolute;
+  z-index: 2;
   left: 8px;
   bottom: 8px;
   display: grid;
@@ -246,19 +247,22 @@ a:focus-visible,
 }
 .remove {
   position: absolute;
-  right: -8px;
-  bottom: -1px;
+  right: 0;
+  bottom: 4px;
   width: 40px;
   height: 44px;
 }
 .as-list {
   grid-template-columns: 1fr;
-  gap: 0;
+  gap: 6px;
 }
 .as-list li {
-  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
+  padding-inline: 8px;
+}
+.songs:not(.as-list) .art {
+  border-radius: 11px 11px 0 0;
 }
 .as-list .song {
   display: flex;
@@ -277,6 +281,7 @@ a:focus-visible,
   font-size: 1.7rem;
 }
 .as-list .song-info {
+  flex: 1;
   padding: 0;
 }
 .as-list .remove {

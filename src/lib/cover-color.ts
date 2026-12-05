@@ -100,7 +100,8 @@ export function applyCoverColor(url?: string) {
   image.crossOrigin = "anonymous";
   image.decoding = "async";
   let active = true;
-  image.onload = () => {
+  let cancelRead: (() => void) | undefined;
+  const readPalette = () => {
     if (!active) return;
     try {
       const canvas = document.createElement("canvas");
@@ -118,9 +119,19 @@ export function applyCoverColor(url?: string) {
       /* An unreadable cover keeps the neutral theme. */
     }
   };
+  image.onload = () => {
+    if ("requestIdleCallback" in window) {
+      const task = window.requestIdleCallback(readPalette, { timeout: 350 });
+      cancelRead = () => window.cancelIdleCallback(task);
+    } else {
+      const task = setTimeout(readPalette, 48);
+      cancelRead = () => clearTimeout(task);
+    }
+  };
   image.src = url;
   return () => {
     active = false;
+    cancelRead?.();
     image.onload = null;
     clear();
   };

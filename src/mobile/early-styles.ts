@@ -1,12 +1,13 @@
 import interfaceCSS from "./interface.css?raw";
 import swipeCSS from "../components/cover-swipe.css?raw";
+import songGlassCSS from "../components/song-glass.css?raw";
 
 function installStyles() {
   if (!document.head) return false;
   if (!document.getElementById("tiksong-mobile-interface")) {
     const style = document.createElement("style");
     style.id = "tiksong-mobile-interface";
-    style.textContent = interfaceCSS + "\n" + swipeCSS;
+    style.textContent = [interfaceCSS, swipeCSS, songGlassCSS].join("\n");
     document.head.append(style);
   }
   return true;
