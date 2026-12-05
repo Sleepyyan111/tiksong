@@ -9,28 +9,16 @@
   );
 }
 
-/* Translucent surfaces and a crisp reflected edge are inexpensive on moving artwork. */
-:is(
-  .songs > li,
-  .song-glass-row,
-  .group.flex:has(> button[aria-label="Reorder"]),
-  .flex.items-center:has(> button.flex-1 .type-song):not(:has(> button[aria-label="Next"])),
-  .fixed.inset-0[aria-hidden] button:has(.type-song)
-) {
+.songs:not(.as-list) > li {
   background-color: var(--song-glass-fill);
   background-image: var(--song-glass-sheen);
   border: 1px solid var(--song-glass-edge);
   border-radius: 12px;
   box-shadow: none;
 }
-:is(
-  .song-glass-row,
-  .group.flex:has(> button[aria-label="Reorder"]),
-  .flex.items-center:has(> button.flex-1 .type-song):not(:has(> button[aria-label="Next"])),
-  .fixed.inset-0[aria-hidden] button:has(.type-song)
-) {
-  margin-block: 5px;
-  padding-inline: 8px;
+/* The hosted library adds a shadow to the row being reordered. */
+.group.flex:has(> button[aria-label="Reorder"]) {
+  box-shadow: none;
 }
 :is(.mini-player, .fixed.inset-x-0.z-30:has(button[aria-label="Next"])) > :first-child {
   background-color: color-mix(in srgb, var(--card) 93%, transparent);
@@ -54,9 +42,9 @@
   .fixed.inset-0[aria-hidden] .aspect-square,
   .cover-swipe-echo,
   .cover-swipe-preview,
-  .song-cover
+  .mini-player .song-cover
 )::after,
-.song .art::before {
+.songs:not(.as-list) .art::before {
   content: "";
   position: absolute;
   inset: 0;
