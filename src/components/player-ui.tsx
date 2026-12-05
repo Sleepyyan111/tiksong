@@ -37,14 +37,14 @@ export function Equalizer() {
 
 export function MiniPlayer() {
   const p = usePlayer();
-  if (!p.current) return null;
   const { settings } = useSettings();
+  if (!p.current) return null;
   const pct = p.duration ? (p.time / p.duration) * 100 : 0;
   return (
-    <div className="fixed inset-x-0 bottom-[68px] z-30 px-3">
+    <div className="mini-player fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 px-3">
       <div
-        className="glass mx-auto max-w-xl overflow-hidden rounded-2xl shadow-2xl shadow-background/60 border border-border"
-        style={settings.playerColor ? { backgroundColor: `color-mix(in oklch, ${settings.playerColor} 45%, var(--background))` } : undefined}
+        className="mx-auto max-w-xl overflow-hidden rounded-xl border border-border shadow-lg"
+        style={{ backgroundColor: `color-mix(in srgb, ${settings.playerColor || "var(--artwork-color,var(--card))"} ${settings.playerColor ? 40 : 12}%, var(--card))` }}
       >
         <div className="flex items-center gap-3 p-2 pr-3">
           <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => p.setNowPlayingOpen(true)}>
@@ -54,7 +54,7 @@ export function MiniPlayer() {
               <div className="type-meta truncate">{p.current.artist ?? p.current.creator}</div>
             </div>
           </button>
-          <button aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle} className="p-2">
+          <button aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle} className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground">
             {p.playing ? <Pause className="h-6 w-6 fill-current" /> : <Play className="h-6 w-6 fill-current" />}
           </button>
           <button aria-label="Next" onClick={p.next} className="p-2">
@@ -62,7 +62,7 @@ export function MiniPlayer() {
           </button>
         </div>
         <div className="h-[2px] bg-border">
-          <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+          <div className="h-full origin-left bg-primary transition-transform" style={{ transform: `scaleX(${pct / 100})` }} />
         </div>
       </div>
     </div>
@@ -125,36 +125,34 @@ export function DownloadButton({ track, className }: { track: Track; className?:
   );
 }
 
-export function NowPlaying() {
+export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
   const p = usePlayer();
+  const dl = useDownloads();
   const [showQueue, setShowQueue] = useState(false);
   const { settings } = useSettings();
   const t = p.current;
   return (
     <div
       className={cn(
-        "fixed inset-0 z-50 flex flex-col bg-background transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]",
+        "now-playing fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background transition-transform duration-300 ease-out",
         p.nowPlayingOpen ? "translate-y-0" : "translate-y-full pointer-events-none",
       )}
       aria-hidden={!p.nowPlayingOpen}
+      inert={!p.nowPlayingOpen}
     >
-      {settings.playerColor ? (
-        <div className="pointer-events-none absolute inset-0 opacity-40" style={{ background: `linear-gradient(to bottom, ${settings.playerColor}, transparent)` }} />
-      ) : t?.coverUrl && (
-        <img src={t.coverUrl} alt="" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-30 blur-3xl" />
-      )}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${settings.playerColor || "var(--artwork-color, var(--background))"} ${settings.playerColor ? 40 : 12}%, var(--background)), var(--background) 78%)` }} />
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-7 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),24px)]">
         <div className="flex items-center justify-between py-2">
           <button aria-label="Close" onClick={() => p.setNowPlayingOpen(false)} className="-ml-2 p-2">
             <ChevronDown className="h-7 w-7" />
           </button>
-          <span className="type-caption">Playing from Song</span>
+          <span className="type-caption">{deviceOnly ? "Playing from Downloads" : "Playing from Song"}</span>
           <button aria-label="Queue" onClick={() => setShowQueue((s) => !s)} className={cn("-mr-2 p-2", showQueue && "text-primary")}>
             <ListMusic className="h-6 w-6" />
           </button>
         </div>
 
-        {showQueue ? (
+        {showQueue && p.nowPlayingOpen ? (
           <div className="mt-4 flex-1 overflow-y-auto">
             <div className="type-section mb-3">Up next</div>
             {p.queue.map((q) => (
@@ -172,10 +170,7 @@ export function NowPlaying() {
           <div className="flex flex-1 items-center justify-center py-6">
             <Cover
               track={t}
-              className={cn(
-                "aspect-square w-full rounded-3xl shadow-2xl shadow-background transition-transform duration-500",
-                p.playing ? "scale-100" : "scale-[0.86]",
-              )}
+              className="aspect-square w-[min(100%,42dvh)] rounded-xl border border-border"
             />
           </div>
         )}
@@ -184,16 +179,20 @@ export function NowPlaying() {
           <div className="text-[1.375rem] font-bold leading-tight tracking-[-0.02em] line-clamp-2">{t?.title ?? "Nothing playing"}</div>
           <div className="type-body mt-1 text-muted-foreground truncate">{t?.artist ?? t?.creator ?? ""}</div>
         </div>
-        {t && <div className="-mr-2 -mt-10 flex justify-end"><DownloadButton track={t} /></div>}
+        {t && !deviceOnly && <div className="-mr-2 -mt-10 flex justify-end"><DownloadButton track={t} /></div>}
 
         <div className="mt-6">
-          <Slider value={[p.time]} max={p.duration || 1} step={0.1} onValueChange={([v]) => p.seek(v ?? 0)} />
+          <Slider thumbLabel="Playback position" className="min-h-8" value={[p.time]} max={p.duration || 1} step={0.1} onValueChange={([v]) => p.seek(v ?? 0)} />
           <div className="mt-2 flex justify-between type-time">
             <span>{formatTime(p.time)}</span>
             <span>-{formatTime(Math.max(0, p.duration - p.time))}</span>
           </div>
         </div>
-        {p.error && <p className="mt-2 text-center type-meta text-destructive">{p.error}</p>}
+        {p.error && <div role="alert" className="mt-2 text-center type-meta text-destructive">
+          {p.error}
+          {deviceOnly && t && "tikSongFilePlayer" in window &&
+            <button className="mx-auto block min-h-11 px-4 font-semibold text-primary" onClick={() => dl.saveToDevice(t.id)}>Open in iOS audio player</button>}
+        </div>}
 
         <div className="mt-4 flex items-center justify-between">
           <button aria-label="Shuffle" onClick={p.toggleShuffle} className={cn("p-2", p.shuffle ? "text-primary" : "text-muted-foreground")}>
@@ -205,7 +204,7 @@ export function NowPlaying() {
           <button
             aria-label={p.playing ? "Pause" : "Play"}
             onClick={p.toggle}
-            className="flex h-20 w-20 items-center justify-center rounded-full bg-foreground text-background transition-transform active:scale-95"
+            className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform active:scale-95"
           >
             {p.playing ? <Pause className="h-9 w-9 fill-current" /> : <Play className="ml-1 h-9 w-9 fill-current" />}
           </button>
@@ -217,9 +216,9 @@ export function NowPlaying() {
           </button>
         </div>
 
-        <div className="mt-6 flex items-center gap-3 text-muted-foreground">
+        <div className="player-volume mt-6 flex items-center gap-3 text-muted-foreground">
           <Volume2 className="h-4 w-4 shrink-0" />
-          <Slider value={[p.volume]} max={1} step={0.01} onValueChange={([v]) => p.setVolume(v ?? 1)} />
+          <Slider thumbLabel="Volume" className="min-h-8" value={[p.volume]} max={1} step={0.01} onValueChange={([v]) => p.setVolume(v ?? 1)} />
         </div>
       </div>
     </div>

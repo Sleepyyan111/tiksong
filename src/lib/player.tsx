@@ -4,6 +4,7 @@ import { tracksQuery, type Track } from "./tracks";
 import { useSettings } from "./settings";
 import { useDownloads } from "./downloads";
 import { endVolume, playbackSelection } from "./playback";
+import { applyCoverColor } from "./cover-color";
 
 type Repeat = "off" | "all" | "one";
 type PlayerCtx = {
@@ -31,12 +32,13 @@ type PlayerCtx = {
 const Ctx = createContext<PlayerCtx | null>(null);
 const KEY = "tm-player";
 
-export function PlayerProvider({ children }: { children: ReactNode }) {
-  const { data } = useQuery(tracksQuery);
+export function PlayerProvider({ children, deviceOnly = false }: { children: ReactNode; deviceOnly?: boolean }) {
+  const { data } = useQuery({ ...tracksQuery, enabled: !deviceOnly });
   const { settings } = useSettings();
   const dl = useDownloads();
   const [contextQueue, setContextQueue] = useState<Track[] | null>(null);
   const libraryQueue = useMemo(() => {
+    if (deviceOnly) return dl.offline;
     const online = (data ?? []).filter((t) => !t.removed);
     const ids = new Set(online.map((t) => t.id));
     const merged = [
@@ -47,7 +49,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       ...(data ? [] : dl.offline.filter((t) => !ids.has(t.id))),
     ];
     return merged.filter((t) => t.audioUrl);
-  }, [data, dl.offline]);
+  }, [data, dl.offline, deviceOnly]);
   const queue = useMemo(() => {
     if (!contextQueue) return libraryQueue;
     const lib = new Map(libraryQueue.map((t) => [t.id, t]));
@@ -64,27 +66,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const restoredTime = useRef<number | null>(null);
+  const [restored, setRestored] = useState(false);
+  const storageKey = deviceOnly ? "tm-device-player" : KEY;
 
   const current = queue.find((t) => t.id === currentId) ?? null;
+  useEffect(() => applyCoverColor(current?.coverUrl), [current?.coverUrl]);
 
   // restore
   useEffect(() => {
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) || "{}");
+      const s = JSON.parse(localStorage.getItem(storageKey) || "{}");
       if (s.currentId) setCurrentId(s.currentId);
       if (typeof s.shuffle === "boolean") setShuffle(s.shuffle);
       if (s.repeat) setRepeat(s.repeat);
       if (typeof s.volume === "number") setVol(s.volume);
       if (typeof s.time === "number") restoredTime.current = s.time;
     } catch {}
-  }, []);
+    setRestored(true);
+  }, [storageKey]);
 
   useEffect(() => {
-    try { localStorage.setItem(
-      KEY,
-      JSON.stringify({ currentId, shuffle, repeat, volume, time: settings.resumePosition ? time : 0 }),
-    ); } catch { /* Playback still works when browser storage is unavailable. */ }
-  }, [currentId, shuffle, repeat, volume, Math.floor(time / 5), settings.resumePosition]);
+    if (!restored) return;
+    const save = () => {
+      const position = restoredTime.current ?? audioRef.current?.currentTime ?? 0;
+      try { localStorage.setItem(storageKey, JSON.stringify({
+        currentId, shuffle, repeat, volume, time: settings.resumePosition ? position : 0,
+      })); } catch {}
+    };
+    save();
+    window.addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      document.removeEventListener("visibilitychange", save);
+    };
+  }, [restored, storageKey, currentId, shuffle, repeat, volume, Math.floor(time / 5), playing, settings.resumePosition]);
 
   // Two audio elements so the next song can fade in while the current one fades out.
   const pair = useRef<HTMLAudioElement[]>([]);
@@ -108,16 +124,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const loadedId = useRef<string | null>(null);
   useEffect(() => {
     const a = audioRef.current;
+    if (deviceOnly && !dl.loading && !current && currentId && a) {
+      a.pause();
+      a.removeAttribute("src");
+      a.load();
+      loadedId.current = null;
+      restoredTime.current = null;
+      setCurrentId(null);
+      setNowPlayingOpen(false);
+      return;
+    }
     if (!a || !current?.audioUrl || loadedId.current === current.id) return;
     loadedId.current = current.id;
     a.src = current.audioUrl;
     setError(null);
     if (restoredTime.current != null) {
       const t = restoredTime.current;
-      restoredTime.current = null;
-      if (settings.resumePosition) a.addEventListener("loadedmetadata", () => (a.currentTime = Math.min(t, a.duration || t)), { once: true });
+      const restore = () => {
+        if (restoredTime.current !== null && settings.resumePosition) a.currentTime = Math.min(t, a.duration || t);
+        restoredTime.current = null;
+      };
+      a.addEventListener("loadedmetadata", restore, { once: true });
+      return () => a.removeEventListener("loadedmetadata", restore);
     }
-  }, [current]);
+    return;
+  }, [current?.id, current?.audioUrl, deviceOnly, dl.loading, currentId]);
 
   useEffect(() => {
     if (audioRef.current && !fade.current) audioRef.current.volume = volume;
@@ -132,14 +163,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setContextQueue(selection.context);
     restoredTime.current = null;
     loadedId.current = t.id;
-    a.src = selection.audioUrl;
+    a.src = dl.localUrl(t.id).audio ?? selection.audioUrl;
     a.volume = volRef.current;
     setTime(0);
     setDuration(0);
     setCurrentId(t.id);
     setError(null);
     a.play().catch((e) => setError(e.message));
-  }, [queue, libraryQueue]);
+  }, [queue, libraryQueue, dl.localUrl]);
 
   const pickNext = useCallback(
     (dir: 1 | -1, auto = false) => {
@@ -228,7 +259,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onPlay = () => live() && setPlaying(true);
     const onPause = () => live() && setPlaying(false);
     const onEnded = () => live() && handlers.current.onEnded();
-    const onErr = () => live() && setError("This track couldn't be played");
+    const onErr = () => {
+      if (!live() || !a.hasAttribute("src")) return;
+      a.pause();
+      setPlaying(false);
+      setError("This track couldn't be played");
+      if (deviceOnly) setNowPlayingOpen(true);
+    };
     a.addEventListener("timeupdate", onTime);
     a.addEventListener("durationchange", onDur);
     a.addEventListener("play", onPlay);

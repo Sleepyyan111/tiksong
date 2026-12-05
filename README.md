@@ -1,10 +1,37 @@
 # Tiksong
 
-Implement exactly the screenshot and nothing else
+TikSong plays the sounds you save from TikTok and SoundCloud.
 
 This project was built with [Lovable](https://lovable.dev).
 
 **Live app**: https://tiksong.lovable.app
+
+## Mobile downloads
+
+The Android and iOS apps open to a bundled player. Use **Add audio files** to copy music from your phone, or open **Online library**, sign in and tap the download icon beside a song. **Device downloads** takes you back to your saved music. Downloads are stored on this device and can be played after a restart in airplane mode. Clearing app data removes them.
+
+The library opens in an artwork grid. Use the list button beside the filters to change the layout. **Settings → Match song cover** is on by default and colors the playback controls from the selected track. TikSong reads embedded covers from local audio files, including files saved by earlier versions. A fixed accent can be selected in Settings.
+
+The Android package is `dist/mobile/TikSong.apk` (Android 8 or later with an up-to-date System WebView). Open the APK on the device to install it.
+
+The iPhone and iPad package is `dist/mobile/TikSong-resign.ipa` (iOS/iPadOS 16.4 or later). It contains an ARM64 device executable. Sign it for your device using your Apple account. On Windows, AltServer supports selecting a local IPA from its **Sideload .ipa** menu while holding Shift. [AltServer setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) · [IPA sideloading](https://faq.altstore.io/release-notes/altserver)
+
+### Get mobile updates
+
+The mobile library checks GitHub Releases on launch, on return to the foreground and after reconnecting, up to once every six hours after a successful check. **Settings → Check for updates** checks immediately. Playback works while GitHub is unreachable.
+
+- **Android** — Install the APK once. Tap **Update** when a new release appears. TikSong verifies the package identifier, version and signing certificate, then Android asks you to confirm installation. Install over the existing app to keep downloads. [Latest APK](https://github.com/Sleepyyan111/tiksong/releases/latest/download/TikSong.apk)
+- **iPhone and iPad** — In AltStore Classic, add the TikSong source under **Sources** and install TikSong from it using your usual signing account. AltStore detects newer versions and handles signing and installation. The same source is available from TikSong’s settings. [AltStore source URL](https://github.com/Sleepyyan111/tiksong/releases/latest/download/altstore.json)
+
+### Build a mobile release
+
+Run `bun install --frozen-lockfile` from the project root. Both packaging scripts rebuild the player with Node and Vite. Each takes Python 3 and writes to `dist/mobile`.
+
+- **Android** — Set `ANDROID_HOME` to an Android SDK installation containing platform 36 or newer and Build Tools. Set `JAVA_HOME` to a JDK (tested with 21), then run `python mobile/android/build.py`. The first build creates a signing key and its password under `~/.tiksong/android/`. Keep a private backup of both files to sign compatible updates.
+- **iOS on macOS** — With Xcode selected, run `python3 mobile/ios/build.py` for a re-signable IPA. For a device-provisioned IPA, supply `--identity "Apple Development: …" --profile /path/to/profile.mobileprovision --bundle-id your.registered.app.id`. The profile must match the signing identity and include the target device.
+- **iOS cross-build** — Set `IPHONEOS_SDK` to an iPhoneOS SDK (tested with 16.5), `CLANG` and `LLD` to LLVM executables with Darwin support, and `RCODESIGN` to the apple-codesign executable. Run `python mobile/ios/build.py`. The script verifies the executable page hashes and bundled resources before writing the IPA.
+
+For each release, increase both fields in `mobile/version.json` before building. Run `python mobile/release-feed.py` after packaging to generate the AltStore source and its icon. Tag the matching source commit as `v<version>`. Create a draft GitHub Release for that tag, attach `TikSong.apk`, `TikSong-resign.ipa`, `TikSong.png` and `altstore.json` from `dist/mobile`, then publish it as the latest stable release.
 
 ## Build with Lovable
 

@@ -1,4 +1,5 @@
 import type { Track } from "./tracks";
+import type { deviceTags } from "./device-tags";
 
 const DB_NAME = "tiksong-offline";
 const STORE_NAME = "tracks";
@@ -9,6 +10,7 @@ export type StoredTrack = {
   audio: Blob;
   cover?: Blob | undefined;
   savedAt: number;
+  tagsRead?: boolean;
 };
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -33,10 +35,8 @@ async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectS
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, mode);
     const request = action(tx.objectStore(STORE_NAME));
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Offline storage request failed."));
-    tx.oncomplete = () => db.close();
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Offline storage transaction failed.")); };
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? request.error ?? new Error("Offline storage transaction failed.")); };
   });
 }
 
@@ -75,8 +75,37 @@ export async function saveOfflineTrack(track: Track, signal: AbortSignal, onProg
   if (track.coverUrl) cover = await fetchBlob(track.coverUrl, signal).catch(() => undefined);
   const { audioUrl: _a, coverUrl: _c, ...metadata } = track;
   const stored: StoredTrack = { track: metadata, audio, cover, savedAt: Date.now() };
-  await withStore<IDBValidKey>("readwrite", (store) => store.put(stored));
+  signal.throwIfAborted();
+  await putStored(stored);
   return stored;
+}
+
+export async function putStored(record: StoredTrack) {
+  await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
+}
+
+export function withDeviceTags(record: StoredTrack, tags: Awaited<ReturnType<typeof deviceTags>>): StoredTrack {
+  if (!tags) return record;
+  return { ...record, tagsRead: true, cover: record.cover ?? tags.cover,
+    track: { ...record.track, title: tags.title || record.track.title, artist: tags.artist || record.track.artist,
+      duration: tags.duration || record.track.duration } };
+}
+
+/** Recheck the record inside the write transaction so a concurrent deletion wins. */
+export async function updateStoredTags(original: StoredTrack, tags: NonNullable<Awaited<ReturnType<typeof deviceTags>>>) {
+  let updated: StoredTrack | undefined;
+  await withStore("readwrite", (store) => {
+    const request = store.openCursor(original.track.id);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      const record = cursor?.value as StoredTrack | undefined;
+      if (!cursor || !record || record.tagsRead || record.savedAt !== original.savedAt) return;
+      updated = withDeviceTags(record, tags);
+      cursor.update(updated);
+    };
+    return request;
+  });
+  return updated;
 }
 
 export async function removeOfflineTrack(id: string): Promise<void> {
@@ -90,5 +119,8 @@ export function extensionFor(type: string): string {
   if (type.includes("ogg")) return "ogg";
   if (type.includes("webm")) return "webm";
   if (type.includes("wav")) return "wav";
+  if (type.includes("flac")) return "flac";
+  if (type.includes("aiff")) return "aiff";
+  if (type.includes("opus")) return "opus";
   return "mp3";
 }

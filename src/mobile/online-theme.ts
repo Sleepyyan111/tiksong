@@ -1,0 +1,73 @@
+import { applyCoverColor } from "../lib/cover-color";
+
+// Installed apps can open an older hosted library. Use its visible mini-player
+// until that deployment supplies artwork tokens through PlayerProvider itself.
+function enhanceHostedPlayer() {
+  const root = document.documentElement;
+  if (
+    location.origin !== "https://tiksong.lovable.app" ||
+    root.hasAttribute("data-device-library") ||
+    root.dataset["tiksongTheme"] ||
+    document.getElementById("tiksong-online-theme")
+  )
+    return;
+  const style = document.createElement("style");
+  style.id = "tiksong-online-theme";
+  style.textContent = `
+    html[data-match-cover] { --primary:var(--cover-light,#32363d)!important; --primary-foreground:var(--cover-light-ink,#fff)!important; }
+    html.dark[data-match-cover] { --primary:var(--cover-dark,#e1e5eb)!important; --primary-foreground:var(--cover-dark-ink,#181a20)!important; }
+    html.dark { --background:#191a1d; --card:#232428; --secondary:#28292e; }
+    html[data-match-cover] [aria-hidden="false"] button.rounded-full:is([aria-label="Play"],[aria-label="Pause"]) { background-color:var(--primary); color:var(--primary-foreground); }
+  `;
+  document.head.append(style);
+  let artwork: string | undefined;
+  let release: (() => void) | undefined;
+  function refresh() {
+    if (root.dataset["tiksongTheme"]) {
+      observer.disconnect();
+      document.removeEventListener("click", afterClick);
+      window.removeEventListener("storage", refresh);
+      release?.();
+      root.removeAttribute("data-match-cover");
+      style.remove();
+      return;
+    }
+    let accent = "cover";
+    try {
+      accent = JSON.parse(localStorage.getItem("tm-settings") || "{}").accent ?? "cover";
+    } catch {}
+    root.toggleAttribute("data-match-cover", accent === "cover");
+    const mini = document.querySelector('button[aria-label="Next"]')?.parentElement;
+    const url = mini?.querySelector("img")?.src;
+    if (url !== artwork) {
+      release?.();
+      artwork = url;
+      release = applyCoverColor(url);
+    }
+  }
+  function afterClick() {
+    queueMicrotask(refresh);
+  }
+  const observer = new MutationObserver((changes) => {
+    if (
+      changes.some(
+        (m) =>
+          m.type === "attributes" ||
+          Array.from(m.addedNodes).some((n) => n.nodeType === 1) ||
+          Array.from(m.removedNodes).some((n) => n.nodeType === 1),
+      )
+    )
+      refresh();
+  });
+  observer.observe(root, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["src", "data-tiksong-theme"],
+  });
+  document.addEventListener("click", afterClick);
+  window.addEventListener("storage", refresh);
+  refresh();
+}
+
+enhanceHostedPlayer();

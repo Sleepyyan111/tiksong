@@ -83,9 +83,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         settings.theme === "dark" ||
         (settings.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
       root.classList.toggle("dark", dark);
-      // "cover" accent is applied by the player from the current song's artwork.
-      if (settings.accent !== "cover")
-        root.style.setProperty("--primary", (ACCENTS.find((a) => a.id === settings.accent) ?? ACCENTS[0]).value);
+      root.dataset["tiksongTheme"] = "artwork";
+      const manual = ACCENTS.find((a) => a.id === settings.accent);
+      if (manual) {
+        root.style.setProperty("--primary", manual.value);
+        root.style.setProperty("--primary-foreground", "#111216");
+      } else {
+        root.style.removeProperty("--primary");
+        root.style.removeProperty("--primary-foreground");
+      }
       const bg = BACKGROUNDS.find((b) => b.id === settings.background);
       const v = bg ? (dark ? bg.dark : bg.light) : null;
       if (v) root.style.setProperty("--background", v);
