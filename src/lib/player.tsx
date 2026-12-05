@@ -5,6 +5,7 @@ import { useSettings } from "./settings";
 import { useDownloads } from "./downloads";
 import { endVolume, playbackSelection } from "./playback";
 import { applyCoverColor } from "./cover-color";
+import { publishMediaMetadata } from "./media-artwork";
 
 type Repeat = "off" | "all" | "one";
 type PlayerCtx = {
@@ -332,12 +333,12 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   // Media Session (lock screen / headphones)
   useEffect(() => {
     if (!("mediaSession" in navigator) || !current) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
+    return publishMediaMetadata(new MediaMetadata({
       title: current.title,
       artist: current.artist ?? current.creator ?? "",
       album: "Song",
       artwork: current.coverUrl ? [{ src: current.coverUrl, sizes: "512x512", type: "image/jpeg" }] : [],
-    });
+    }), (value) => { navigator.mediaSession.metadata = value; });
   }, [current]);
 
   useEffect(() => {

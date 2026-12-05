@@ -74,65 +74,131 @@ const tokens = [
   "--cover-light",
   "--cover-light-ink",
 ] as const;
+let binding: object | undefined;
+let paintedPanel: HTMLElement | null = null;
+let watchPanel: MutationObserver | undefined;
+
+function resetPanel() {
+  watchPanel?.disconnect();
+  watchPanel = undefined;
+  for (const token of tokens) paintedPanel?.style.removeProperty(token);
+  paintedPanel = null;
+}
+
+function displayPalette(palette?: ReturnType<typeof coverPalette>) {
+  const panel = document.querySelector<HTMLElement>('.fixed.inset-0[aria-hidden="false"]');
+  if (panel !== paintedPanel) resetPanel();
+  const target = panel ?? document.documentElement;
+  const values = palette && [
+    palette.raw,
+    palette.dark.accent,
+    palette.dark.ink,
+    palette.light.accent,
+    palette.light.ink,
+  ];
+  tokens.forEach((token, i) => {
+    if (values) target.style.setProperty(token, values[i]!);
+    else if (panel) target.style.setProperty(token, "initial");
+    else target.style.removeProperty(token);
+  });
+  if (!panel) return;
+  paintedPanel = panel;
+  watchPanel?.disconnect();
+  watchPanel = new MutationObserver(() => {
+    if (panel.getAttribute("aria-hidden") !== "false") displayPalette(palette);
+  });
+  watchPanel.observe(panel, { attributes: true, attributeFilter: ["aria-hidden"] });
+}
 
 /** Binds the active artwork to the document. Disposing also invalidates a pending decode. */
 export function applyCoverColor(url?: string) {
-  const root = document.documentElement.style;
-  const clear = () => tokens.forEach((token) => root.removeProperty(token));
-  const paint = (palette: ReturnType<typeof coverPalette>) => {
-    const values = [
-      palette.raw,
-      palette.dark.accent,
-      palette.dark.ink,
-      palette.light.accent,
-      palette.light.ink,
-    ];
-    tokens.forEach((token, i) => root.setProperty(token, values[i]!));
-  };
-  clear();
-  if (!url) return clear;
-  const cached = cache.get(url);
-  if (cached) {
-    paint(cached);
-    return clear;
-  }
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  image.decoding = "async";
-  let active = true;
-  let cancelRead: (() => void) | undefined;
-  const readPalette = () => {
-    if (!active) return;
+  const owner = {};
+  binding = owner;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let image: HTMLImageElement | undefined;
+  let bitmap: ImageBitmap | undefined;
+  function applyWhenSettled() {
+    if (binding !== owner) return;
+    // Theme tokens are inherited by the entire library. Changing them during
+    // a swipe makes the WebView restyle the list underneath the player.
+    if (document.querySelector("[data-swipe-pending], [data-cover-held]")) {
+      timer = setTimeout(applyWhenSettled, 80);
+      return;
+    }
+    if (!url) {
+      displayPalette();
+      return;
+    }
+    const cached = cache.get(url);
+    if (cached) {
+      displayPalette(cached);
+      return;
+    }
+    if (!image) {
+      image = new Image();
+      image.crossOrigin = "anonymous";
+      image.decoding = "async";
+      image.onload = async () => {
+        const source = image!;
+        try {
+          if (typeof createImageBitmap === "function") {
+            const small = await createImageBitmap(source, { resizeWidth: 40, resizeHeight: 40 });
+            if (binding !== owner) {
+              small.close();
+              return;
+            }
+            bitmap = small;
+          } else await source.decode();
+        } catch {
+          /* The canvas can also sample the loaded image directly. */
+        }
+        applyWhenSettled();
+      };
+      image.onerror = () => {
+        if (binding === owner) displayPalette();
+      };
+      image.src = url;
+      return;
+    }
     try {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 40;
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
-      ctx.drawImage(image, 0, 0, 40, 40);
+      if (!ctx) {
+        displayPalette();
+        return;
+      }
+      ctx.drawImage(bitmap ?? image, 0, 0, 40, 40);
       const rgb = dominantColor(ctx.getImageData(0, 0, 40, 40).data);
-      if (!rgb) return;
+      if (!rgb) {
+        displayPalette();
+        return;
+      }
       const palette = coverPalette(rgb);
       if (cache.size >= 64) cache.delete(cache.keys().next().value!);
       cache.set(url, palette);
-      paint(palette);
+      displayPalette(palette);
     } catch {
-      /* An unreadable cover keeps the neutral theme. */
+      displayPalette();
+    } finally {
+      bitmap?.close();
+      bitmap = undefined;
     }
-  };
-  image.onload = () => {
-    if ("requestIdleCallback" in window) {
-      const task = window.requestIdleCallback(readPalette, { timeout: 350 });
-      cancelRead = () => window.cancelIdleCallback(task);
-    } else {
-      const task = setTimeout(readPalette, 48);
-      cancelRead = () => clearTimeout(task);
-    }
-  };
-  image.src = url;
+  }
+  timer = setTimeout(applyWhenSettled, 32);
   return () => {
-    active = false;
-    cancelRead?.();
-    image.onload = null;
-    clear();
+    clearTimeout(timer);
+    bitmap?.close();
+    bitmap = undefined;
+    if (image) image.onload = image.onerror = null;
+    if (binding === owner) {
+      binding = undefined;
+      // Replacing a track keeps its predecessor's accent until its own is ready.
+      queueMicrotask(() => {
+        if (binding) return;
+        resetPanel();
+        for (const token of tokens) document.documentElement.style.removeProperty(token);
+      });
+    }
   };
 }

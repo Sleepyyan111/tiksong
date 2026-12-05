@@ -19,9 +19,6 @@
   rotate: var(--cover-tilt, 0deg);
   will-change: translate, rotate;
 }
-.fixed[data-cover-held] .flex:has(> .aspect-square) + div {
-  translate: var(--credits-offset, 0px);
-}
 .fixed[data-cover-held] :is(.player-track-art, .player-track-details) {
   animation: none;
 }
@@ -41,6 +38,7 @@
   pointer-events: none;
   animation: none !important;
   transition: none !important;
+  will-change: translate;
 }
 
 [data-swipe-pending] > .aspect-square {
@@ -49,7 +47,7 @@
 .cover-swipe-preview {
   z-index: 0;
   overflow: hidden;
-  background: color-mix(in srgb, var(--primary) 12%, var(--secondary));
+  background: var(--secondary);
 }
 .cover-swipe-preview img {
   position: absolute;
@@ -76,6 +74,9 @@
 .cover-swipe-preview[data-direction="-1"]::before {
   right: 18px;
   transform: translateY(-50%) rotate(-135deg);
+}
+.cover-swipe-preview[data-selected]::before {
+  content: none;
 }
 
 @keyframes tiksong-transport-icon {

@@ -187,14 +187,13 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
         ) : (
           <div className="flex flex-1 items-center justify-center py-6">
             <Cover
-              key={t?.id}
               track={t}
               className="player-track-art aspect-square w-[min(100%,42dvh)] rounded-xl border border-border"
             />
           </div>
         )}
 
-        <div key={t?.id} className="player-track-details mt-2">
+        <div className="player-track-details mt-2">
           <div className="text-[1.375rem] font-bold leading-tight tracking-[-0.02em] line-clamp-2">{t?.title ?? "Nothing playing"}</div>
           <div className="type-body mt-1 text-muted-foreground truncate">{t?.artist ?? t?.creator ?? ""}</div>
         </div>

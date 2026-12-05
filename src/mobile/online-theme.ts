@@ -1,4 +1,5 @@
 import { applyCoverColor } from "../lib/cover-color";
+import { adaptHostedMediaArtwork } from "../lib/media-artwork";
 import { attachMobileActions } from "./hosted-library";
 
 // Installed apps can open an older hosted library. Use its visible mini-player
@@ -21,15 +22,16 @@ function enhanceHostedPlayer() {
     html[data-match-cover] [aria-hidden="false"] button.rounded-full:is([aria-label="Play"],[aria-label="Pause"]) { background-color:var(--primary); color:var(--primary-foreground); }
   `;
   document.head.append(style);
+  const restoreMediaSession = adaptHostedMediaArtwork();
   let artwork: string | undefined;
   let release: (() => void) | undefined;
   function refresh() {
     if (root.dataset["tiksongTheme"]) {
       observer.disconnect();
+      restoreMediaSession?.();
       document.removeEventListener("click", afterClick);
       window.removeEventListener("storage", refresh);
       release?.();
-      root.removeAttribute("data-match-cover");
       style.remove();
       return;
     }

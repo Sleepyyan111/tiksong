@@ -9,6 +9,16 @@
   );
 }
 
+/* Resolve these tokens on the open player so changing artwork doesn't restyle the library. */
+html[data-match-cover] .fixed.inset-0[aria-hidden="false"] {
+  --primary: var(--cover-light, #32363d);
+  --primary-foreground: var(--cover-light-ink, #fff);
+}
+html.dark[data-match-cover] .fixed.inset-0[aria-hidden="false"] {
+  --primary: var(--cover-dark, #e1e5eb);
+  --primary-foreground: var(--cover-dark-ink, #181a20);
+}
+
 .songs:not(.as-list) > li {
   background-color: var(--song-glass-fill);
   background-image: var(--song-glass-sheen);

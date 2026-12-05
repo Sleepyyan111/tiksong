@@ -85,6 +85,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       root.classList.toggle("dark", dark);
       root.dataset["tiksongTheme"] = "artwork";
       const manual = ACCENTS.find((a) => a.id === settings.accent);
+      root.toggleAttribute("data-match-cover", !manual);
       if (manual) {
         root.style.setProperty("--primary", manual.value);
         root.style.setProperty("--primary-foreground", "#111216");

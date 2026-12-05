@@ -144,8 +144,9 @@ export function bindCoverSwipe(
       gesture.stage.querySelector<HTMLElement>(":scope > .aspect-square") ?? gesture.art;
     gesture.credits = gesture.stage.nextElementSibling as HTMLElement | null;
     gesture.player.removeAttribute("data-cover-held");
-    for (const property of ["--cover-offset", "--cover-tilt", "--credits-offset"])
-      gesture.player.style.removeProperty(property);
+    gesture.stage.style.removeProperty("--cover-offset");
+    gesture.stage.style.removeProperty("--cover-tilt");
+    gesture.credits?.style.removeProperty("translate");
     if (gesture.player.hasPointerCapture(gesture.id))
       gesture.player.releasePointerCapture(gesture.id);
   }
@@ -231,34 +232,40 @@ export function bindCoverSwipe(
     echo = copy;
     pendingStage = stage;
     stage.setAttribute("data-swipe-pending", "");
-    const deadline = performance.now() + 400;
     const duration = 240;
+    const deadline = performance.now() + 500;
     const arrival: Keyframe[] = [
-      {
-        translate: px(direction * travel + offset),
-        rotate: direction * 2.5 + "deg",
-        opacity: 0.84,
-      },
-      { translate: "0px", rotate: "0deg", opacity: 1 },
+      { translate: px(direction * travel + offset) },
+      { translate: "0px" },
     ];
     function moveOutgoing() {
       return animate(
         copy,
         [
-          { translate: px(offset), rotate: tilt(offset, view.width) + "deg", opacity: 1 },
-          { translate: px(-direction * travel), rotate: -direction * 4 + "deg", opacity: 0.7 },
+          { translate: px(offset), rotate: tilt(offset, view.width) + "deg" },
+          { translate: px(-direction * travel), rotate: -direction * 4 + "deg" },
         ],
         duration,
         true,
       );
     }
 
-    // Both layers start on release. The selected cover joins the preview's
-    // timeline even when the hosted library commits the song several frames later.
-    const flight = anticipate
-      ? animate(updatePreview(view, offset, direction), arrival, duration)
-      : undefined;
-    if (anticipate) moveOutgoing();
+    // Keep the incoming layer moving even if React replaces the real artwork
+    // midway through the slide. Only its contents change on selection.
+    const layer = updatePreview(view, offset, direction);
+    let flight: Animation;
+    let confirmed = false;
+    function startFlight() {
+      moveOutgoing();
+      flight = animate(layer, arrival, duration);
+      flight.finished.then(
+        () => {
+          if (confirmed && preview === layer) clearMotion();
+        },
+        () => {},
+      );
+    }
+    if (anticipate) startFlight();
 
     function onSelection() {
       const incoming = stage.querySelector<HTMLElement>(":scope > .aspect-square");
@@ -277,38 +284,23 @@ export function bindCoverSwipe(
         settle(view, anticipate ? -direction * travel : offset);
         return;
       }
-      const elapsed = Number(flight?.currentTime ?? 0);
-      if (flight) {
-        flight.cancel();
-        animations.delete(flight);
+      confirmed = true;
+      if (!anticipate) startFlight();
+      if (flight.playState === "finished") {
+        clearMotion();
+        return;
       }
-      showCover();
-      preview?.remove();
-      preview = undefined;
-      view.credits?.style.removeProperty("translate");
-      if (!anticipate) moveOutgoing();
-      if (elapsed < duration) animate(incoming, arrival, duration).currentTime = elapsed;
+      layer.setAttribute("data-selected", "");
+      const cover = incoming.firstElementChild;
+      const source = cover instanceof HTMLImageElement ? cover.src : undefined;
+      if (cover && (!source || layer.querySelector("img")?.src !== source)) {
+        const artwork = cover.cloneNode(true) as HTMLElement;
+        if (artwork instanceof HTMLImageElement) artwork.decoding = "async";
+        layer.replaceChildren(artwork);
+      }
       const credits = stage.nextElementSibling;
-      if (credits instanceof HTMLElement) {
-        Array.from(credits.children)
-          .slice(0, 2)
-          .forEach((line, index) => {
-            if (line instanceof HTMLElement)
-              animate(
-                line,
-                [
-                  {
-                    translate: px(direction * (index ? 24 : 38) + creditsOffset(offset)),
-                    opacity: 0.45,
-                  },
-                  { translate: "0px", opacity: 1 },
-                ],
-                200,
-                false,
-                index * 18,
-              );
-          });
-      }
+      if (credits instanceof HTMLElement)
+        slide(credits, direction * 24 + creditsOffset(offset), 0, 175);
     }
     frame = requestAnimationFrame(onSelection);
   }
@@ -388,16 +380,24 @@ export function bindCoverSwipe(
 
       cancelDrag();
       // You can catch a moving cover, or start a fresh swipe in the space it just vacated.
-      const startOffset =
-        !motion.matches && event.target instanceof Node && art.contains(event.target)
-          ? parseFloat(getComputedStyle(art).translate) || 0
-          : 0;
+      let startOffset = 0;
+      if (!motion.matches) {
+        const moving = preview?.hasAttribute("data-selected") ? preview : art;
+        const box = moving.getBoundingClientRect();
+        if (
+          event.clientX >= box.left &&
+          event.clientX <= box.right &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom
+        )
+          startOffset = parseFloat(getComputedStyle(moving).translate) || 0;
+      }
       clearMotion();
       art.style.removeProperty("translate");
       (stage.nextElementSibling as HTMLElement | null)?.style.removeProperty("translate");
       const view = measure(player, stage, art);
       if (!motion.matches) {
-        player.style.setProperty("--cover-offset", px(startOffset));
+        stage.style.setProperty("--cover-offset", px(startOffset));
         player.setAttribute("data-cover-held", "");
       }
       drag = {
@@ -462,9 +462,8 @@ export function bindCoverSwipe(
       }
       if (motion.matches) return;
       g.offset = Math.max(-g.travel, Math.min(g.travel, g.startOffset + dx * 1.15));
-      g.player.style.setProperty("--cover-offset", px(g.offset));
-      g.player.style.setProperty("--cover-tilt", tilt(g.offset, g.width) + "deg");
-      g.player.style.setProperty("--credits-offset", px(creditsOffset(g.offset)));
+      g.stage.style.setProperty("--cover-offset", px(g.offset));
+      g.stage.style.setProperty("--cover-tilt", tilt(g.offset, g.width) + "deg");
       const currentArt = g.stage.querySelector<HTMLElement>(":scope > .aspect-square");
       // Replaced artwork inherits the held position. Refresh its preview when movement resumes.
       if (currentArt && currentArt !== g.art) {
@@ -474,6 +473,7 @@ export function bindCoverSwipe(
         preview?.remove();
         preview = undefined;
       }
+      if (g.credits) g.credits.style.translate = px(creditsOffset(g.offset));
       updatePreview(g, g.offset);
     },
     capture,
