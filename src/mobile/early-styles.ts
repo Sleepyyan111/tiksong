@@ -1,11 +1,12 @@
 import interfaceCSS from "./interface.css?raw";
+import swipeCSS from "../components/cover-swipe.css?raw";
 
 function installStyles() {
   if (!document.head) return false;
   if (!document.getElementById("tiksong-mobile-interface")) {
     const style = document.createElement("style");
     style.id = "tiksong-mobile-interface";
-    style.textContent = interfaceCSS;
+    style.textContent = interfaceCSS + "\n" + swipeCSS;
     document.head.append(style);
   }
   return true;

@@ -1,0 +1,66 @@
+.fixed.inset-0[aria-hidden] .flex:has(> .aspect-square) {
+  position: relative;
+  overflow: clip;
+}
+
+.fixed.inset-0[aria-hidden="false"] .aspect-square {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.fixed.inset-0[aria-hidden="false"] .aspect-square:active {
+  cursor: grabbing;
+}
+.fixed.inset-0[aria-hidden="false"] .aspect-square img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.cover-swipe-echo {
+  position: absolute !important;
+  z-index: 1;
+  pointer-events: none;
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-cover-drag]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: solid var(--primary, currentColor);
+  border-width: 2px 2px 0 0;
+  pointer-events: none;
+}
+
+[data-cover-drag="next"]::before {
+  right: 12px;
+  transform: translateY(-50%) rotate(45deg);
+}
+[data-cover-drag="previous"]::before {
+  left: 12px;
+  transform: translateY(-50%) rotate(-135deg);
+}
+
+@keyframes tiksong-transport-icon {
+  from {
+    opacity: 0.5;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.mini-player, .fixed.inset-0[aria-hidden="false"], .fixed.inset-x-0.z-30)
+    :is(button[aria-label="Play"], button[aria-label="Pause"])
+    > svg {
+    animation: tiksong-transport-icon 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}

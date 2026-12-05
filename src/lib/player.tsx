@@ -22,6 +22,7 @@ type PlayerCtx = {
   playTrack: (id: string, context?: Track[]) => void;
   toggle: () => void;
   next: () => void;
+  skipTrack: (direction: 1 | -1) => void;
   prev: () => void;
   seek: (t: number) => void;
   setVolume: (v: number) => void;
@@ -194,10 +195,11 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     [queue, current, shuffle, repeat],
   );
 
-  const next = useCallback(() => {
-    const id = pickNext(1);
+  const skipTrack = useCallback((direction: 1 | -1) => {
+    const id = pickNext(direction);
     if (id) playTrack(id, contextQueue ?? undefined);
   }, [pickNext, playTrack, contextQueue]);
+  const next = useCallback(() => skipTrack(1), [skipTrack]);
 
   const prev = useCallback(() => {
     const a = audioRef.current;
@@ -207,9 +209,8 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
       setTime(0);
       return;
     }
-    const id = pickNext(-1);
-    if (id) playTrack(id, contextQueue ?? undefined);
-  }, [pickNext, playTrack, contextQueue]);
+    skipTrack(-1);
+  }, [skipTrack]);
 
   const toggle = useCallback(() => {
     const a = audioRef.current;
@@ -331,6 +332,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     playTrack,
     toggle,
     next,
+    skipTrack,
     prev,
     seek,
     setVolume: setVol,

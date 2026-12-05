@@ -3,9 +3,20 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { altStoreLink, assetURL } from "./releases";
 import { useReleaseUpdate } from "./use-release-update";
+import { bindCoverSwipe } from "../lib/cover-swipe";
 
 const downloads = "app.tiksong.player://downloads";
 function MobileActions() {
+  useEffect(() => bindCoverSwipe(document.body, (direction, player) => {
+    // The deployed player's Previous button restarts after three seconds.
+    // Rewind with its existing seek control so swiping right always steps back.
+    if (direction === -1) {
+      player.querySelector('[role="slider"]')?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }),
+      );
+    }
+    player.querySelector<HTMLButtonElement>(direction === 1 ? 'button[aria-label="Next"]' : 'button[aria-label="Previous"]')?.click();
+  }), []);
   const update = useReleaseUpdate();
   const [online, setOnline] = useState(navigator.onLine);
   const [slot, setSlot] = useState<HTMLElement | null>(null);

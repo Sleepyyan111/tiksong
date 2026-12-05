@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { usePlayer } from "@/lib/player";
 import { formatTime } from "@/lib/tiktok-url";
 import type { Track } from "@/lib/tracks";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { bindCoverSwipe, type SkipDirection } from "@/lib/cover-swipe";
+import "./cover-swipe.css";
 import { useDownloads } from "@/lib/downloads";
 
 export function Cover({ track, className }: { track: Track | null; className?: string }) {
@@ -131,8 +133,18 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
   const [showQueue, setShowQueue] = useState(false);
   const { settings } = useSettings();
   const t = p.current;
+  const panel = useRef<HTMLDivElement>(null);
+  const skipFromCover = useEffectEvent((direction: SkipDirection) => {
+    if (p.current && p.queue.length > 1) p.skipTrack(direction);
+  });
+  useEffect(() => {
+    return panel.current ? bindCoverSwipe(panel.current, skipFromCover) : undefined;
+  }, []);
   return (
     <div
+      ref={panel}
+      data-cover-player={t && p.queue.length > 1 ? "ready" : "unavailable"}
+      data-track-id={t?.id}
       className={cn(
         "now-playing fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background transition-transform duration-300 ease-out",
         p.nowPlayingOpen ? "translate-y-0" : "translate-y-full pointer-events-none",
