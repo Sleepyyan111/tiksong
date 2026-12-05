@@ -35,4 +35,11 @@ describe("End-of-song fade", () => {
   it("restores volume when fading is disabled", () => {
     expect(endVolume(0.8, 59, 60, false, 6)).toBe(0.8);
   });
+  it("uses the last six seconds of a short clip and caps longer fades at its duration", () => {
+    expect(endVolume(0.8, 5, 8, true, 6)).toBeCloseTo(0.4);
+    expect(endVolume(0.8, 4, 8, true, 12)).toBeCloseTo(0.4);
+    expect(endVolume(0.8, 0, 3, true, 12)).toBe(0.8);
+    expect(endVolume(0.8, 3, 3, true, 12)).toBe(0);
+    expect(endVolume(0.8, 0, NaN, true, 6)).toBe(0.8);
+  });
 });

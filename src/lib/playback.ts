@@ -9,6 +9,6 @@ export function playbackSelection(id: string, library: Track[], active: Track[],
 }
 
 export function endVolume(volume: number, time: number, duration: number, enabled: boolean, seconds: number) {
-  if (!enabled || !Number.isFinite(duration) || duration < seconds * 2 || seconds <= 0) return volume;
-  return volume * Math.min(1, Math.max(0, (duration - time) / seconds));
+  if (!enabled || !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(time) || !Number.isFinite(seconds) || seconds <= 0) return volume;
+  return volume * Math.min(1, Math.max(0, (duration - time) / Math.min(seconds, duration)));
 }

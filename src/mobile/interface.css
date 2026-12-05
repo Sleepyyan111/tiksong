@@ -3,6 +3,11 @@
   display: none !important;
 }
 
+/* Give the hosted volume slider the same touch area as the bundled player. */
+.fixed.inset-0[aria-hidden] [data-orientation="horizontal"]:has([role="slider"][aria-valuemax="1"]) {
+  min-height: 44px;
+}
+
 @keyframes tiksong-arrive {
   from {
     opacity: 0;

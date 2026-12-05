@@ -330,6 +330,20 @@ function Library() {
             </button>
           ))}
         </div>
+        <h3>Playback</h3>
+        <label className="playback-setting">
+          Fade out at song end
+          <input type="checkbox" checked={settings.crossfade}
+            onChange={(event) => update({ crossfade: event.target.checked })} />
+        </label>
+        {settings.crossfade && (
+          <label className="playback-setting">
+            Fade length · {settings.crossfadeSeconds}s
+            <input aria-label="Fade seconds" type="range" min={1} max={12} step={1}
+              value={settings.crossfadeSeconds}
+              onChange={(event) => update({ crossfadeSeconds: Number(event.target.value) })} />
+          </label>
+        )}
         <h3>App updates</h3>
         <div className="release-settings">
           <span>TikSong {installedVersion}</span>

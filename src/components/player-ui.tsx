@@ -236,7 +236,7 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
 
         <div className="player-volume mt-6 flex items-center gap-3 text-muted-foreground">
           <Volume2 className="h-4 w-4 shrink-0" />
-          <Slider thumbLabel="Volume" className="min-h-8" value={[p.volume]} max={1} step={0.01} onValueChange={([v]) => p.setVolume(v ?? 1)} />
+          <Slider thumbLabel="Volume" className="min-h-11" value={[p.volume]} max={1} step={0.01} onValueChange={([v]) => p.setVolume(v ?? 1)} />
         </div>
       </div>
     </div>

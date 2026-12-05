@@ -414,12 +414,17 @@ a:focus-visible,
   overflow-wrap: anywhere;
 }
 .release-notice,
-.release-settings {
+.release-settings,
+.playback-setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-size: 0.875rem;
+}
+.playback-setting {
+  min-height: 44px;
+  accent-color: var(--primary);
 }
 .release-notice {
   padding: 4px 14px;
@@ -461,11 +466,6 @@ a:focus-visible,
 @media (min-width: 575px) {
   .songs:not(.as-list) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@supports (-webkit-touch-callout: none) {
-  .player-volume {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

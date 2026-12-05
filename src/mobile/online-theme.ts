@@ -1,6 +1,7 @@
 import { applyCoverColor } from "../lib/cover-color";
 import { adaptHostedMediaArtwork } from "../lib/media-artwork";
 import { attachMobileActions } from "./hosted-library";
+import { adaptHostedAudio } from "./hosted-audio";
 
 // Installed apps can open an older hosted library. Use its visible mini-player
 // until that deployment supplies artwork tokens through PlayerProvider itself.
@@ -23,12 +24,14 @@ function enhanceHostedPlayer() {
   `;
   document.head.append(style);
   const restoreMediaSession = adaptHostedMediaArtwork();
+  const restoreAudio = adaptHostedAudio();
   let artwork: string | undefined;
   let release: (() => void) | undefined;
   function refresh() {
     if (root.dataset["tiksongTheme"]) {
       observer.disconnect();
       restoreMediaSession?.();
+      restoreAudio();
       document.removeEventListener("click", afterClick);
       window.removeEventListener("storage", refresh);
       release?.();

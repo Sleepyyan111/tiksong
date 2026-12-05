@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { tracksQuery, type Track } from "./tracks";
 import { useSettings } from "./settings";
 import { useDownloads } from "./downloads";
-import { endVolume, playbackSelection } from "./playback";
+import { playbackSelection } from "./playback";
+import { PlaybackOutput } from "./playback-output";
 import { applyCoverColor } from "./cover-color";
 import { publishMediaMetadata } from "./media-artwork";
 
@@ -81,7 +82,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
       if (s.currentId) setCurrentId(s.currentId);
       if (typeof s.shuffle === "boolean") setShuffle(s.shuffle);
       if (s.repeat) setRepeat(s.repeat);
-      if (typeof s.volume === "number") setVol(s.volume);
+      if (Number.isFinite(s.volume)) setVol(Math.max(0, Math.min(1, s.volume)));
       if (typeof s.time === "number") restoredTime.current = s.time;
     } catch {}
     setRestored(true);
@@ -106,20 +107,21 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
 
   // The spare element can buffer the next downloaded track without disturbing playback.
   const pair = useRef<HTMLAudioElement[]>([]);
+  const preferences = useRef({ volume, fade: settings.crossfade, seconds: settings.crossfadeSeconds });
+  preferences.current = { volume, fade: settings.crossfade, seconds: settings.crossfadeSeconds };
+  const output = useRef<PlaybackOutput | null>(null);
   if (typeof window !== "undefined" && !pair.current.length) {
+    output.current = new PlaybackOutput(() => preferences.current);
     pair.current = [new Audio(), new Audio()];
-    pair.current.forEach((a) => (a.preload = "auto"));
+    pair.current.forEach((a) => {
+      if (output.current?.useGain) a.crossOrigin = "anonymous";
+      a.preload = "auto";
+    });
     audioRef.current = pair.current[0] ?? null;
   }
-  const fade = useRef<{ timer: number; old: HTMLAudioElement } | null>(null);
-  const volRef = useRef(volume);
-  volRef.current = volume;
-  const stopFade = () => {
-    if (!fade.current) return;
-    clearInterval(fade.current.timer);
-    fade.current.old.pause();
-    fade.current = null;
-    if (audioRef.current) audioRef.current.volume = volRef.current;
+  const playAudio = (a: HTMLAudioElement) => {
+    output.current?.prepare(a);
+    return a.play();
   };
 
   // load source when track changes
@@ -153,8 +155,8 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   }, [current?.id, current?.audioUrl, deviceOnly, dl.loading, currentId]);
 
   useEffect(() => {
-    if (audioRef.current && !fade.current) audioRef.current.volume = volume;
-  }, [volume]);
+    if (audioRef.current) output.current?.update(audioRef.current);
+  }, [volume, settings.crossfade, settings.crossfadeSeconds]);
 
   useEffect(() => {
     if (!deviceOnly) return;
@@ -180,7 +182,6 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   }, [deviceOnly, queue, current?.id, shuffle, dl.localUrl]);
 
   const playTrack = useCallback((id: string, context?: Track[]) => {
-    stopFade();
     const previous = audioRef.current;
     const selection = playbackSelection(id, libraryQueue, queue, context);
     if (!previous || !selection?.track.audioUrl) return;
@@ -195,20 +196,18 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     loadedId.current = t.id;
     if (prepared) { audioRef.current = a; previous.pause(); }
     else a.src = url;
-    a.volume = volRef.current;
     setTime(0);
     setDuration(prepared && Number.isFinite(a.duration) ? a.duration : 0);
     setCurrentId(t.id);
     setError(null);
-    a.play().catch((e) => {
+    playAudio(a).catch((e) => {
       // Another skip can replace the source before the previous play request settles.
       if (e.name === "AbortError" || loadedId.current !== t.id || audioRef.current !== a) return;
       if (prepared && e.name === "NotAllowedError") {
         // Some WebViews tie automatic playback permission to the original element.
         audioRef.current = previous;
         previous.src = url;
-        previous.volume = volRef.current;
-        previous.play().catch((error) => {
+        playAudio(previous).catch((error) => {
           if (error.name !== "AbortError" && loadedId.current === t.id && audioRef.current === previous) setError(error.message);
         });
       } else setError(e.message);
@@ -247,7 +246,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     const a = audioRef.current;
     if (a && a.currentTime > 3) {
       a.currentTime = 0;
-      a.volume = volRef.current;
+      output.current?.update(a);
       setTime(0);
       return;
     }
@@ -261,35 +260,26 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
       if (queue[0]) playTrack(queue[0].id);
       return;
     }
-    if (a.paused) { a.volume = volRef.current; a.play().catch((e) => setError(e.message)); }
-    else { stopFade(); a.pause(); }
+    if (a.paused) playAudio(a).catch((e) => setError(e.message));
+    else a.pause();
   }, [current, queue, playTrack]);
 
   const seek = useCallback((t: number) => {
-    stopFade();
     if (audioRef.current) {
       const a = audioRef.current;
       const target = Math.max(0, Math.min(t, Number.isFinite(a.duration) ? a.duration : t));
-      a.currentTime = target; a.volume = volRef.current; setTime(target);
+      a.currentTime = target; output.current?.update(a); setTime(target);
     }
   }, []);
 
   // audio events
-  const handlers = useRef({ onEnded: () => {}, onTime: () => {} });
-  handlers.current.onTime = () => {
-    const a = audioRef.current;
-    const secs = settings.crossfadeSeconds;
-    if (!a || a.paused) return;
-    // Fade the volume down over the last few seconds, then the next song starts normally.
-    a.volume = endVolume(volRef.current, a.currentTime, a.duration, settings.crossfade, secs);
-  };
+  const handlers = useRef({ onEnded: () => {} });
   handlers.current.onEnded = () => {
     const id = pickNext(1, true);
     if (id) {
       if (id === current?.id && audioRef.current) {
         audioRef.current.currentTime = 0;
-        audioRef.current.volume = volRef.current;
-        audioRef.current.play().catch((e) => setError(e.message));
+        playAudio(audioRef.current).catch((e) => setError(e.message));
       } else playTrack(id, contextQueue ?? undefined);
     } else setPlaying(false);
   };
@@ -297,7 +287,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   useEffect(() => {
     const cleanups = pair.current.map((a) => {
     const live = () => audioRef.current === a;
-    const onTime = () => { if (live()) { setTime(a.currentTime); handlers.current.onTime(); } };
+    const onTime = () => { if (live()) setTime(a.currentTime); };
     const onDur = () => live() && setDuration(a.duration || 0);
     const onPlay = () => live() && setPlaying(true);
     const onPause = () => live() && setPlaying(false);
@@ -327,6 +317,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     return () => {
       cleanups.forEach((c) => c());
       pair.current.forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
+      output.current?.dispose();
     };
   }, []);
 
@@ -345,7 +336,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     if (!("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
     ms.playbackState = playing ? "playing" : "paused";
-    ms.setActionHandler("play", () => audioRef.current?.play());
+    ms.setActionHandler("play", () => { if (audioRef.current) playAudio(audioRef.current).catch((e) => setError(e.message)); });
     ms.setActionHandler("pause", () => audioRef.current?.pause());
     ms.setActionHandler("nexttrack", next);
     ms.setActionHandler("previoustrack", prev);
