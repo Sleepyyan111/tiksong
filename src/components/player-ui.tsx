@@ -134,11 +134,16 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
   const { settings } = useSettings();
   const t = p.current;
   const panel = useRef<HTMLDivElement>(null);
+  const previewCover = useEffectEvent((direction: SkipDirection) => {
+    if (!p.current || p.shuffle || p.queue.length < 2) return undefined;
+    const index = p.queue.findIndex((track) => track.id === p.current!.id);
+    return p.queue[(index + direction + p.queue.length) % p.queue.length]?.coverUrl;
+  });
   const skipFromCover = useEffectEvent((direction: SkipDirection) => {
     if (p.current && p.queue.length > 1) p.skipTrack(direction);
   });
   useEffect(() => {
-    return panel.current ? bindCoverSwipe(panel.current, skipFromCover) : undefined;
+    return panel.current ? bindCoverSwipe(panel.current, skipFromCover, previewCover) : undefined;
   }, []);
   return (
     <div

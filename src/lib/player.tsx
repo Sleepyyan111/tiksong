@@ -170,7 +170,10 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     setDuration(0);
     setCurrentId(t.id);
     setError(null);
-    a.play().catch((e) => setError(e.message));
+    a.play().catch((e) => {
+      // Another skip can replace the source before the previous play request settles.
+      if (e.name !== "AbortError" && loadedId.current === t.id && audioRef.current === a) setError(e.message);
+    });
   }, [queue, libraryQueue, dl.localUrl]);
 
   const pickNext = useCallback(

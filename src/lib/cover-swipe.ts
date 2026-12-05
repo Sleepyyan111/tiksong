@@ -1,181 +1,269 @@
 export type SkipDirection = 1 | -1;
 
 const openPlayer = '.fixed.inset-0[aria-hidden="false"]';
-const easing = "cubic-bezier(.2,.8,.2,1)";
+const coverStage = ".flex:has(> .aspect-square)";
+const easing = "cubic-bezier(.18,.75,.22,1)";
 
 export function swipeDirection(
   dx: number,
   dy: number,
   width: number,
   elapsed: number,
+  velocity = dx / Math.max(1, elapsed),
 ): SkipDirection | null {
   const distance = Math.abs(dx);
-  if (distance < Math.abs(dy) * 1.35) return null;
-  const threshold = Math.min(88, Math.max(48, width * 0.24));
-  const flick = distance >= 28 && distance / Math.max(1, elapsed) >= 0.55;
+  if (distance < Math.abs(dy) * 1.15) return null;
+  const threshold = Math.min(60, Math.max(32, width * 0.16));
+  const flick = distance >= 22 && Math.sign(dx) * velocity >= 0.38;
   return distance >= threshold || flick ? (dx < 0 ? 1 : -1) : null;
 }
 
 function trackKey(player: HTMLElement, art: HTMLElement) {
-  // Older hosted players expose the artwork and credits without a track ID.
-  return (
-    player.dataset["trackId"] ??
-    JSON.stringify([
-      art.querySelector("img")?.getAttribute("src"),
-      art.parentElement?.nextElementSibling?.textContent,
-    ])
-  );
+  if (player.dataset["trackId"]) return player.dataset["trackId"];
+  // The earlier online player persists its ID. Two songs can share artwork and credits.
+  let savedId: unknown;
+  try {
+    savedId = JSON.parse(localStorage.getItem("tm-player") ?? "{}")?.currentId;
+  } catch {}
+  return JSON.stringify([
+    savedId,
+    art.querySelector("img")?.getAttribute("src"),
+    art.parentElement?.nextElementSibling?.textContent,
+  ]);
 }
 
-interface Drag {
+interface Gesture extends CoverView {
   id: number;
   x: number;
   y: number;
   start: number;
-  width: number;
-  offset: number;
+  samples: { x: number; time: number }[];
   horizontal: boolean;
-  player: HTMLElement;
-  stage: HTMLElement;
-  art: HTMLElement;
-  key: string;
+  startOffset: number;
+  offset: number;
 }
 
-/** Drive the artwork separately from audio. The player's own transport chooses the song. */
+function measure(player: HTMLElement, stage: HTMLElement, art: HTMLElement) {
+  const box = art.getBoundingClientRect();
+  const bounds = stage.getBoundingClientRect();
+  return {
+    player,
+    stage,
+    art,
+    key: trackKey(player, art),
+    credits: stage.nextElementSibling as HTMLElement | null,
+    width: box.width,
+    travel: (box.width + bounds.width) / 2 + 12,
+    placement: {
+      width: box.width + "px",
+      height: box.height + "px",
+      top: box.top - bounds.top + "px",
+      left: box.left - bounds.left + "px",
+      borderRadius: getComputedStyle(art).borderRadius,
+    },
+  };
+}
+
+type CoverView = ReturnType<typeof measure>;
+const creditsOffset = (offset: number) => Math.max(-48, Math.min(48, offset * 0.2));
+const px = (value: number) => value + "px";
+
+/** The existing player owns track selection. The stage owns touch, preview and animation. */
 export function bindCoverSwipe(
   root: HTMLElement,
   skip: (direction: SkipDirection, player: HTMLElement) => void,
+  previewCover?: (direction: SkipDirection) => string | undefined,
 ) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const events = new AbortController();
   const options = { signal: events.signal };
-  let drag: Drag | undefined;
+  const animations = new Set<Animation>();
+  let drag: Gesture | undefined;
   let frame = 0;
   let echo: HTMLElement | undefined;
-  const animations = new Set<Animation>();
+  let preview: HTMLElement | undefined;
   let selecting = false;
+  let pendingStage: HTMLElement | undefined;
+  let lastSkip: { player: HTMLElement; key: CoverView["key"]; deadline: number } | undefined;
+  const queuedSkips: SkipDirection[] = [];
+  let queueFrame = 0;
+
+  function showCover() {
+    pendingStage?.removeAttribute("data-swipe-pending");
+    pendingStage = undefined;
+  }
 
   function clearMotion() {
     cancelAnimationFrame(frame);
+    showCover();
     for (const animation of animations) animation.cancel();
     animations.clear();
+    preview?.remove();
     echo?.remove();
-    echo = undefined;
+    preview = echo = undefined;
   }
 
-  function animate(element: HTMLElement, keyframes: Keyframe[], duration: number) {
-    const animation = element.animate(keyframes, { duration, easing });
+  function slide(element: HTMLElement, from: number, to: number, duration: number, remove = false) {
+    element.style.removeProperty("translate");
+    const animation = element.animate([{ translate: px(from) }, { translate: px(to) }], {
+      duration,
+      easing,
+    });
     animations.add(animation);
-    animation.addEventListener("finish", () => animations.delete(animation), { once: true });
-    return animation;
+    animation.onfinish = () => {
+      animations.delete(animation);
+      if (remove) {
+        element.remove();
+        if (element === echo) echo = undefined;
+        if (element === preview) preview = undefined;
+      }
+    };
   }
 
-  function release(gesture: Drag) {
+  function release(gesture: Gesture) {
     drag = undefined;
-    delete gesture.stage.dataset["coverDrag"];
     if (gesture.stage.hasPointerCapture(gesture.id))
       gesture.stage.releasePointerCapture(gesture.id);
   }
 
-  function settle(art: HTMLElement, offset: number) {
-    art.style.removeProperty("translate");
-    if (offset && !motion.matches && art.isConnected)
-      animate(art, [{ translate: offset + "px" }, { translate: "0px" }], 170);
+  function settle(view: CoverView, offset: number) {
+    view.art.style.removeProperty("translate");
+    view.credits?.style.removeProperty("translate");
+    if (motion.matches || !offset || !view.stage.isConnected) {
+      clearMotion();
+      return;
+    }
+    slide(view.art, offset, 0, 230);
+    if (view.credits) slide(view.credits, creditsOffset(offset), 0, 230);
+    if (preview) {
+      const edge = Number(preview.dataset["direction"]) * view.travel;
+      slide(preview, edge + offset, edge, 230, true);
+    }
   }
 
   function cancelDrag() {
     if (!drag) return;
     const gesture = drag;
     release(gesture);
-    settle(gesture.art, gesture.offset);
+    settle(gesture, gesture.offset);
   }
 
-  function transition(
-    player: HTMLElement,
-    art: HTMLElement,
-    direction: SkipDirection,
-    offset: number,
-  ) {
-    clearMotion();
-    if (motion.matches) {
-      art.style.removeProperty("translate");
-      return;
+  function positionLayer(element: HTMLElement, view: CoverView) {
+    element.setAttribute("aria-hidden", "true");
+    element.inert = true;
+    Object.assign(element.style, view.placement);
+    view.stage.append(element);
+  }
+
+  function updatePreview(view: CoverView, offset: number) {
+    const direction = offset < 0 ? 1 : -1;
+    if (preview?.dataset["direction"] !== String(direction)) {
+      preview?.remove();
+      preview = document.createElement("div");
+      preview.className = "cover-swipe-preview";
+      preview.dataset["direction"] = String(direction);
+      const url = previewCover?.(direction);
+      if (url) {
+        const image = new Image();
+        image.alt = "";
+        image.draggable = false;
+        image.onerror = () => image.remove();
+        image.src = url;
+        preview.append(image);
+      }
+      positionLayer(preview, view);
     }
-    const stage = art.parentElement!;
-    const key = trackKey(player, art);
-    const box = art.getBoundingClientRect();
-    const bounds = stage.getBoundingClientRect();
-    const travel = box.width + 16;
+    preview!.style.translate = px(direction * view.travel + offset);
+  }
+
+  function transition(view: CoverView, direction: SkipDirection, offset: number) {
+    if (motion.matches) return;
+    const { art, stage, player, travel } = view;
     const copy = art.cloneNode(true) as HTMLElement;
     copy.classList.remove("aspect-square", "player-track-art");
     copy.classList.add("cover-swipe-echo");
-    copy.setAttribute("aria-hidden", "true");
-    copy.inert = true;
-    Object.assign(copy.style, {
-      width: box.width + "px",
-      height: box.height + "px",
-      left: box.left - bounds.left + "px",
-      top: box.top - bounds.top + "px",
-      translate: "none",
-      scale: "1",
-    });
-    stage.append(copy);
+    copy.style.translate = px(offset);
+    copy.style.scale = "1";
+    positionLayer(copy, view);
     echo = copy;
-    art.style.removeProperty("translate");
+    pendingStage = stage;
+    stage.setAttribute("data-swipe-pending", "");
+    const deadline = performance.now() + 400;
 
-    // Let React commit the actual selection (including shuffle) before animating it.
-    frame = requestAnimationFrame(() => {
-      const incoming = stage.querySelector<HTMLElement>(".aspect-square");
-      if (
-        !incoming ||
-        !stage.isConnected ||
-        !player.matches(openPlayer) ||
-        motion.matches ||
-        trackKey(player, incoming) === key
-      ) {
+    // Keep the dragged covers in place until the selection is committed, even on a busy WebView.
+    function onSelection() {
+      const incoming = stage.querySelector<HTMLElement>(":scope > .aspect-square");
+      if (!incoming || !stage.isConnected || !player.matches(openPlayer) || motion.matches) {
+        art.style.removeProperty("translate");
+        view.credits?.style.removeProperty("translate");
         clearMotion();
-        if (incoming === art) settle(art, offset);
+        return;
+      }
+      if (trackKey(player, incoming) === view.key) {
+        if (performance.now() < deadline) {
+          frame = requestAnimationFrame(onSelection);
+          return;
+        }
+        showCover();
+        copy.remove();
+        echo = undefined;
+        settle(view, offset);
         return;
       }
       const remaining = direction * travel + offset;
-      const outgoing = animate(
-        copy,
-        [
-          { translate: "0px", opacity: 1 },
-          { translate: -remaining + "px", opacity: 0.35 },
-        ],
-        230,
-      );
-      outgoing.onfinish = () => {
-        copy.remove();
-        if (echo === copy) echo = undefined;
-      };
-      animate(
-        incoming,
-        [
-          { translate: remaining + "px", opacity: 0.55 },
-          { translate: "0px", opacity: 1 },
-        ],
-        230,
-      );
+      showCover();
+      preview?.remove();
+      preview = undefined;
+      view.credits?.style.removeProperty("translate");
+      slide(copy, offset, -direction * travel, 320, true);
+      slide(incoming, remaining, 0, 320);
       const credits = stage.nextElementSibling;
       if (credits instanceof HTMLElement)
-        animate(
-          credits,
-          [
-            { translate: direction * 12 + "px", opacity: 0.45 },
-            { translate: "0px", opacity: 1 },
-          ],
-          210,
-        );
-    });
+        slide(credits, direction * 46 + creditsOffset(offset), 0, 300);
+    }
+    frame = requestAnimationFrame(onSelection);
   }
 
   function playerFor(target: EventTarget | null) {
     const player = target instanceof Element ? target.closest<HTMLElement>(openPlayer) : null;
     // A hosted deployment of the new React player already owns its gestures.
-    if (!player || (player !== root && player.hasAttribute("data-cover-player"))) return null;
-    return player;
+    return player && (player === root || !player.hasAttribute("data-cover-player")) ? player : null;
+  }
+
+  function commit(view: CoverView, direction: SkipDirection, offset: number) {
+    transition(view, direction, offset);
+    view.art.style.removeProperty("translate");
+    view.credits?.style.removeProperty("translate");
+    lastSkip = { player: view.player, key: view.key, deadline: performance.now() + 500 };
+    selecting = true;
+    try {
+      skip(direction, view.player);
+    } finally {
+      selecting = false;
+    }
+  }
+
+  // Two gestures may finish before a busy player has rendered the first selection.
+  // Dispatch each subsequent skip against the updated queue position.
+  function drainQueue() {
+    queueFrame = 0;
+    const player = lastSkip?.player;
+    const art = player?.querySelector<HTMLElement>(".aspect-square");
+    if (!lastSkip || !player?.matches(openPlayer) || !art?.parentElement || !player.isConnected) {
+      queuedSkips.length = 0;
+      return;
+    }
+    if (
+      !drag &&
+      (lastSkip.key !== trackKey(player, art) || performance.now() >= lastSkip.deadline)
+    ) {
+      const direction = queuedSkips.shift();
+      if (direction) {
+        clearMotion();
+        commit(measure(player, art.parentElement, art), direction, 0);
+      }
+    }
+    if (queuedSkips.length) queueFrame = requestAnimationFrame(drainQueue);
   }
 
   root.addEventListener(
@@ -186,101 +274,130 @@ export function bindCoverSwipe(
         return;
       }
       const player = playerFor(event.target);
-      const art =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>(".aspect-square")
-          : null;
-      if (!player || !art || event.button !== 0 || player.dataset["coverPlayer"] === "unavailable")
+      const stage =
+        event.target instanceof Element ? event.target.closest<HTMLElement>(coverStage) : null;
+      const art = stage?.querySelector<HTMLElement>(":scope > .aspect-square");
+      if (
+        !player ||
+        !stage ||
+        !art ||
+        event.button !== 0 ||
+        player.dataset["coverPlayer"] === "unavailable"
+      )
         return;
+
       cancelDrag();
+      // You can catch a moving cover, or start a fresh swipe in the space it just vacated.
+      const startOffset =
+        !motion.matches && event.target instanceof Node && art.contains(event.target)
+          ? parseFloat(getComputedStyle(art).translate) || 0
+          : 0;
       clearMotion();
-      const stage = art.parentElement!;
+      art.style.removeProperty("translate");
+      (stage.nextElementSibling as HTMLElement | null)?.style.removeProperty("translate");
+      const view = measure(player, stage, art);
+      if (startOffset) art.style.translate = px(startOffset);
       drag = {
+        ...view,
         id: event.pointerId,
         x: event.clientX,
         y: event.clientY,
         start: event.timeStamp,
-        width: art.offsetWidth,
-        offset: 0,
+        samples: [{ x: event.clientX, time: event.timeStamp }],
         horizontal: false,
-        player,
-        stage,
-        art,
-        key: trackKey(player, art),
+        startOffset,
+        offset: startOffset,
       };
       stage.setPointerCapture(event.pointerId);
     },
     options,
   );
 
-  root.addEventListener(
+  function sample(gesture: Gesture, event: PointerEvent) {
+    gesture.samples = gesture.samples.filter((point) => event.timeStamp - point.time <= 110);
+    gesture.samples.push({ x: event.clientX, time: event.timeStamp });
+  }
+
+  window.addEventListener(
     "pointermove",
     (event) => {
-      if (!drag || event.pointerId !== drag.id) return;
-      const dx = event.clientX - drag.x,
-        dy = event.clientY - drag.y;
-      if (!drag.horizontal) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
-        if (Math.abs(dx) <= Math.abs(dy)) {
+      const g = drag;
+      if (!g || event.pointerId !== g.id) return;
+      sample(g, event);
+      const dx = event.clientX - g.x,
+        dy = event.clientY - g.y;
+      if (!g.horizontal) {
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.5) {
           cancelDrag();
           return;
         }
-        drag.horizontal = true;
+        if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy) * 1.1) return;
+        g.horizontal = true;
       }
-      if (!motion.matches) {
-        drag.offset = Math.max(-drag.width * 0.86, Math.min(drag.width * 0.86, dx));
-        drag.art.style.translate = drag.offset + "px";
-        drag.stage.dataset["coverDrag"] = dx < 0 ? "next" : "previous";
-      }
+      if (motion.matches) return;
+      g.offset = Math.max(-g.travel, Math.min(g.travel, g.startOffset + dx * 1.15));
+      g.art.style.translate = px(g.offset);
+      if (g.credits) g.credits.style.translate = px(creditsOffset(g.offset));
+      updatePreview(g, g.offset);
     },
     options,
   );
 
-  root.addEventListener(
+  window.addEventListener(
     "pointerup",
     (event) => {
-      if (!drag || event.pointerId !== drag.id) return;
-      const gesture = drag;
-      release(gesture);
+      const g = drag;
+      if (!g || event.pointerId !== g.id) return;
+      release(g);
+      sample(g, event);
+      const first = g.samples[0]!;
+      const dt = event.timeStamp - first.time;
+      const velocity = dt > 0 ? (event.clientX - first.x) / dt : undefined;
       const direction = swipeDirection(
-        event.clientX - gesture.x,
-        event.clientY - gesture.y,
-        gesture.width,
-        event.timeStamp - gesture.start,
+        event.clientX - g.x,
+        event.clientY - g.y,
+        g.width,
+        event.timeStamp - g.start,
+        velocity,
       );
-      if (
-        !direction ||
-        !gesture.art.isConnected ||
-        !gesture.player.matches(openPlayer) ||
-        trackKey(gesture.player, gesture.art) !== gesture.key
-      ) {
-        settle(gesture.art, gesture.offset);
+      const liveArt = g.stage.querySelector<HTMLElement>(":scope > .aspect-square");
+      if (!direction || !liveArt || !g.stage.isConnected || !g.player.matches(openPlayer)) {
+        settle(g, g.offset);
         return;
       }
-      transition(gesture.player, gesture.art, direction, gesture.offset);
-      selecting = true;
-      try {
-        skip(direction, gesture.player);
-      } finally {
-        selecting = false;
+      const key = trackKey(g.player, liveArt);
+      const recent = lastSkip?.player === g.player && performance.now() < lastSkip.deadline;
+      if (queuedSkips.length || (recent && lastSkip?.key === key)) {
+        settle(g, g.offset);
+        queuedSkips.push(direction);
+        if (!queueFrame) queueFrame = requestAnimationFrame(drainQueue);
+      } else if (key === g.key) {
+        commit(g, direction, g.offset);
+      } else {
+        settle(g, g.offset);
+        if (recent && lastSkip?.key === g.key) {
+          clearMotion();
+          commit(measure(g.player, g.stage, liveArt), direction, 0);
+        }
       }
     },
     options,
   );
 
-  for (const type of ["pointercancel", "lostpointercapture"] as const) {
-    root.addEventListener(
-      type,
-      (event) => {
-        if (
-          drag?.id === event.pointerId &&
-          (type === "pointercancel" || event.target === drag.stage)
-        )
-          cancelDrag();
-      },
-      options,
-    );
-  }
+  window.addEventListener(
+    "pointercancel",
+    (event) => {
+      if (drag?.id === event.pointerId) cancelDrag();
+    },
+    options,
+  );
+  root.addEventListener(
+    "lostpointercapture",
+    (event) => {
+      if (drag?.id === event.pointerId && event.target === drag.stage) cancelDrag();
+    },
+    options,
+  );
   root.addEventListener(
     "click",
     (event) => {
@@ -291,12 +408,20 @@ export function bindCoverSwipe(
           : null;
       if (selecting || !player || (label !== "Next" && label !== "Previous")) return;
       const art = player.querySelector<HTMLElement>(".aspect-square");
-      if (art) transition(player, art, label === "Next" ? 1 : -1, 0);
+      if (art?.parentElement) {
+        cancelDrag();
+        clearMotion();
+        transition(measure(player, art.parentElement, art), label === "Next" ? 1 : -1, 0);
+      }
     },
     { ...options, capture: true },
   );
 
   function reset() {
+    cancelAnimationFrame(queueFrame);
+    queueFrame = 0;
+    queuedSkips.length = 0;
+    lastSkip = undefined;
     cancelDrag();
     clearMotion();
   }
