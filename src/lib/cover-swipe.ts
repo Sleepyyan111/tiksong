@@ -39,6 +39,8 @@ interface Gesture extends CoverView {
   start: number;
   samples: { x: number; time: number }[];
   horizontal: boolean;
+  scrolling: boolean;
+  scrollTop: number;
   startOffset: number;
   offset: number;
 }
@@ -65,8 +67,10 @@ function measure(player: HTMLElement, stage: HTMLElement, art: HTMLElement) {
 }
 
 type CoverView = ReturnType<typeof measure>;
-const creditsOffset = (offset: number) => Math.max(-48, Math.min(48, offset * 0.2));
+const creditsOffset = (offset: number) => Math.max(-18, Math.min(18, offset * 0.16));
 const px = (value: number) => value + "px";
+const tilt = (offset: number, width: number) =>
+  Math.max(-4, Math.min(4, (offset * 5) / Math.max(1, width)));
 
 /** The existing player owns track selection. The stage owns touch, preview and animation. */
 export function bindCoverSwipe(
@@ -77,6 +81,7 @@ export function bindCoverSwipe(
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const events = new AbortController();
   const options = { signal: events.signal };
+  const capture = { ...options, capture: true };
   const animations = new Set<Animation>();
   let drag: Gesture | undefined;
   let frame = 0;
@@ -103,11 +108,19 @@ export function bindCoverSwipe(
     preview = echo = undefined;
   }
 
-  function slide(element: HTMLElement, from: number, to: number, duration: number, remove = false) {
+  function animate(
+    element: HTMLElement,
+    frames: Keyframe[],
+    duration: number,
+    remove = false,
+    delay = 0,
+  ) {
     element.style.removeProperty("translate");
-    const animation = element.animate([{ translate: px(from) }, { translate: px(to) }], {
+    const animation = element.animate(frames, {
       duration,
       easing,
+      delay,
+      fill: "backwards",
     });
     animations.add(animation);
     animation.onfinish = () => {
@@ -120,10 +133,20 @@ export function bindCoverSwipe(
     };
   }
 
+  function slide(element: HTMLElement, from: number, to: number, duration: number, remove = false) {
+    animate(element, [{ translate: px(from) }, { translate: px(to) }], duration, remove);
+  }
+
   function release(gesture: Gesture) {
     drag = undefined;
-    if (gesture.stage.hasPointerCapture(gesture.id))
-      gesture.stage.releasePointerCapture(gesture.id);
+    gesture.art =
+      gesture.stage.querySelector<HTMLElement>(":scope > .aspect-square") ?? gesture.art;
+    gesture.credits = gesture.stage.nextElementSibling as HTMLElement | null;
+    gesture.player.removeAttribute("data-cover-held");
+    for (const property of ["--cover-offset", "--cover-tilt", "--credits-offset"])
+      gesture.player.style.removeProperty(property);
+    if (gesture.player.hasPointerCapture(gesture.id))
+      gesture.player.releasePointerCapture(gesture.id);
   }
 
   function settle(view: CoverView, offset: number) {
@@ -133,7 +156,14 @@ export function bindCoverSwipe(
       clearMotion();
       return;
     }
-    slide(view.art, offset, 0, 230);
+    animate(
+      view.art,
+      [
+        { translate: px(offset), rotate: tilt(offset, view.width) + "deg" },
+        { translate: "0px", rotate: "0deg" },
+      ],
+      270,
+    );
     if (view.credits) slide(view.credits, creditsOffset(offset), 0, 230);
     if (preview) {
       const edge = Number(preview.dataset["direction"]) * view.travel;
@@ -183,6 +213,7 @@ export function bindCoverSwipe(
     copy.classList.remove("aspect-square", "player-track-art");
     copy.classList.add("cover-swipe-echo");
     copy.style.translate = px(offset);
+    copy.style.rotate = tilt(offset, view.width) + "deg";
     copy.style.scale = "1";
     positionLayer(copy, view);
     echo = copy;
@@ -215,11 +246,44 @@ export function bindCoverSwipe(
       preview?.remove();
       preview = undefined;
       view.credits?.style.removeProperty("translate");
-      slide(copy, offset, -direction * travel, 320, true);
-      slide(incoming, remaining, 0, 320);
+      animate(
+        copy,
+        [
+          { translate: px(offset), rotate: tilt(offset, view.width) + "deg", opacity: 1 },
+          { translate: px(-direction * travel), rotate: -direction * 4 + "deg", opacity: 0.7 },
+        ],
+        335,
+        true,
+      );
+      animate(
+        incoming,
+        [
+          { translate: px(remaining), rotate: direction * 2.5 + "deg", opacity: 0.82 },
+          { translate: "0px", rotate: "0deg", opacity: 1 },
+        ],
+        355,
+      );
       const credits = stage.nextElementSibling;
-      if (credits instanceof HTMLElement)
-        slide(credits, direction * 46 + creditsOffset(offset), 0, 300);
+      if (credits instanceof HTMLElement) {
+        Array.from(credits.children)
+          .slice(0, 2)
+          .forEach((line, index) => {
+            if (line instanceof HTMLElement)
+              animate(
+                line,
+                [
+                  {
+                    translate: px(direction * (index ? 24 : 38) + creditsOffset(offset)),
+                    opacity: 0.45,
+                  },
+                  { translate: "0px", opacity: 1 },
+                ],
+                280,
+                false,
+                index * 36,
+              );
+          });
+      }
     }
     frame = requestAnimationFrame(onSelection);
   }
@@ -229,6 +293,17 @@ export function bindCoverSwipe(
     // A hosted deployment of the new React player already owns its gestures.
     return player && (player === root || !player.hasAttribute("data-cover-player")) ? player : null;
   }
+
+  function suppressArtworkMenu(event: Event) {
+    if (
+      playerFor(event.target) &&
+      event.target instanceof Element &&
+      event.target.closest(coverStage)
+    )
+      event.preventDefault();
+  }
+  root.addEventListener("contextmenu", suppressArtworkMenu, options);
+  root.addEventListener("dragstart", suppressArtworkMenu, options);
 
   function commit(view: CoverView, direction: SkipDirection, offset: number) {
     transition(view, direction, offset);
@@ -296,7 +371,10 @@ export function bindCoverSwipe(
       art.style.removeProperty("translate");
       (stage.nextElementSibling as HTMLElement | null)?.style.removeProperty("translate");
       const view = measure(player, stage, art);
-      if (startOffset) art.style.translate = px(startOffset);
+      if (!motion.matches) {
+        player.style.setProperty("--cover-offset", px(startOffset));
+        player.setAttribute("data-cover-held", "");
+      }
       drag = {
         ...view,
         id: event.pointerId,
@@ -305,16 +383,25 @@ export function bindCoverSwipe(
         start: event.timeStamp,
         samples: [{ x: event.clientX, time: event.timeStamp }],
         horizontal: false,
+        scrolling: false,
+        scrollTop: player.scrollTop,
         startOffset,
         offset: startOffset,
       };
-      stage.setPointerCapture(event.pointerId);
+      player.setPointerCapture(event.pointerId);
     },
     options,
   );
 
   function sample(gesture: Gesture, event: PointerEvent) {
+    const last = gesture.samples[gesture.samples.length - 1]!;
+    if (event.clientX === last.x) return;
     gesture.samples = gesture.samples.filter((point) => event.timeStamp - point.time <= 110);
+    // A held finger produces no events. Keep its known position as the start of
+    // the new movement burst, even if the WebView delivers only two move events.
+    if (!gesture.samples.length && event.type === "pointermove") {
+      gesture.samples.push({ x: last.x, time: event.timeStamp - 40 });
+    }
     gesture.samples.push({ x: event.clientX, time: event.timeStamp });
   }
 
@@ -323,12 +410,26 @@ export function bindCoverSwipe(
     (event) => {
       const g = drag;
       if (!g || event.pointerId !== g.id) return;
+      if (event.pointerType === "mouse" && !(event.buttons & 1)) {
+        cancelDrag();
+        return;
+      }
       sample(g, event);
       const dx = event.clientX - g.x,
         dy = event.clientY - g.y;
       if (!g.horizontal) {
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.5) {
-          cancelDrag();
+        if (
+          event.pointerType === "touch" &&
+          !g.scrolling &&
+          Math.abs(dy) > 28 &&
+          Math.abs(dy) > Math.abs(dx) * 1.6
+        ) {
+          // Hand a deliberate vertical swipe to the player only when it can scroll in that direction.
+          const limit = g.player.scrollHeight - g.player.clientHeight;
+          g.scrolling = dy > 0 ? g.scrollTop > 1 : g.scrollTop < limit - 1;
+        }
+        if (g.scrolling) {
+          g.player.scrollTop = g.scrollTop - dy;
           return;
         }
         if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy) * 1.1) return;
@@ -336,11 +437,21 @@ export function bindCoverSwipe(
       }
       if (motion.matches) return;
       g.offset = Math.max(-g.travel, Math.min(g.travel, g.startOffset + dx * 1.15));
-      g.art.style.translate = px(g.offset);
-      if (g.credits) g.credits.style.translate = px(creditsOffset(g.offset));
+      g.player.style.setProperty("--cover-offset", px(g.offset));
+      g.player.style.setProperty("--cover-tilt", tilt(g.offset, g.width) + "deg");
+      g.player.style.setProperty("--credits-offset", px(creditsOffset(g.offset)));
+      const currentArt = g.stage.querySelector<HTMLElement>(":scope > .aspect-square");
+      // Replaced artwork inherits the held position. Refresh its preview when movement resumes.
+      if (currentArt && currentArt !== g.art) {
+        g.art = currentArt;
+        g.key = trackKey(g.player, currentArt);
+        g.credits = g.stage.nextElementSibling as HTMLElement | null;
+        preview?.remove();
+        preview = undefined;
+      }
       updatePreview(g, g.offset);
     },
-    options,
+    capture,
   );
 
   window.addEventListener(
@@ -351,17 +462,25 @@ export function bindCoverSwipe(
       release(g);
       sample(g, event);
       const first = g.samples[0]!;
-      const dt = event.timeStamp - first.time;
-      const velocity = dt > 0 ? (event.clientX - first.x) / dt : undefined;
+      const last = g.samples[g.samples.length - 1]!;
+      const dt = last.time - first.time;
+      const velocity =
+        event.timeStamp - last.time > 110 ? 0 : dt > 0 ? (last.x - first.x) / dt : undefined;
       const direction = swipeDirection(
         event.clientX - g.x,
-        event.clientY - g.y,
+        g.horizontal ? 0 : event.clientY - g.y,
         g.width,
         event.timeStamp - g.start,
         velocity,
       );
       const liveArt = g.stage.querySelector<HTMLElement>(":scope > .aspect-square");
-      if (!direction || !liveArt || !g.stage.isConnected || !g.player.matches(openPlayer)) {
+      if (
+        g.scrolling ||
+        !direction ||
+        !liveArt ||
+        !g.stage.isConnected ||
+        !g.player.matches(openPlayer)
+      ) {
         settle(g, g.offset);
         return;
       }
@@ -374,14 +493,10 @@ export function bindCoverSwipe(
       } else if (key === g.key) {
         commit(g, direction, g.offset);
       } else {
-        settle(g, g.offset);
-        if (recent && lastSkip?.key === g.key) {
-          clearMotion();
-          commit(measure(g.player, g.stage, liveArt), direction, 0);
-        }
+        commit(measure(g.player, g.stage, liveArt), direction, g.offset);
       }
     },
-    options,
+    capture,
   );
 
   window.addEventListener(
@@ -389,15 +504,10 @@ export function bindCoverSwipe(
     (event) => {
       if (drag?.id === event.pointerId) cancelDrag();
     },
-    options,
+    capture,
   );
-  root.addEventListener(
-    "lostpointercapture",
-    (event) => {
-      if (drag?.id === event.pointerId && event.target === drag.stage) cancelDrag();
-    },
-    options,
-  );
+  // Capture can transfer during a long press. Window listeners keep tracking the
+  // same pointer until its actual up/cancel event, including outside the cover.
   root.addEventListener(
     "click",
     (event) => {
@@ -426,6 +536,13 @@ export function bindCoverSwipe(
     clearMotion();
   }
   window.addEventListener("blur", reset, options);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) reset();
+    },
+    options,
+  );
   motion.addEventListener("change", reset, options);
   return () => {
     events.abort();

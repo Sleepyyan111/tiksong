@@ -4,10 +4,26 @@
 }
 
 .fixed.inset-0[aria-hidden="false"] .flex:has(> .aspect-square) {
-  touch-action: pan-y pinch-zoom;
+  isolation: isolate;
+  touch-action: pinch-zoom;
+  -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
   cursor: grab;
+}
+.fixed.inset-0[data-cover-player="unavailable"] .flex:has(> .aspect-square) {
+  touch-action: pan-y pinch-zoom;
+}
+.fixed[data-cover-held] .flex > .aspect-square {
+  translate: var(--cover-offset, 0px);
+  rotate: var(--cover-tilt, 0deg);
+  will-change: translate, rotate;
+}
+.fixed[data-cover-held] .flex:has(> .aspect-square) + div {
+  translate: var(--credits-offset, 0px);
+}
+.fixed[data-cover-held] :is(.player-track-art, .player-track-details) {
+  animation: none;
 }
 
 .fixed.inset-0[aria-hidden="false"] .flex:has(> .aspect-square):active {
@@ -74,9 +90,42 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .fixed.inset-0[aria-hidden="false"] .flex:has(> .aspect-square)::before {
+    content: "";
+    position: absolute;
+    inset: 5% 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--primary) 23%, transparent),
+      transparent 70%
+    );
+    opacity: 0;
+    transition: opacity 240ms ease-out;
+  }
+  .fixed.inset-0[data-cover-held][aria-hidden="false"] .flex:has(> .aspect-square)::before {
+    opacity: 1;
+  }
+  .fixed.inset-0[aria-hidden="false"]
+    button.text-primary:is([aria-label="Shuffle"], [aria-label="Repeat"], [aria-label="Queue"])
+    svg {
+    animation: tiksong-control-select 230ms ease-out;
+  }
   :is(.mini-player, .fixed.inset-0[aria-hidden="false"], .fixed.inset-x-0.z-30)
     :is(button[aria-label="Play"], button[aria-label="Pause"])
     > svg {
     animation: tiksong-transport-icon 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+@keyframes tiksong-control-select {
+  0% {
+    transform: scale(0.88);
+  }
+  58% {
+    transform: scale(1.09);
+  }
+  100% {
+    transform: scale(1);
   }
 }
