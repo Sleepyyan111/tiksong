@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import <SafariServices/SafariServices.h>
 #import "BrowserLogin.h"
+#import "ShareInbox.h"
 #import <AVFoundation/AVAudioSession.h>
 
 static NSString *const LibraryOrigin = @"https://tiksong.lovable.app/";
@@ -13,6 +14,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
 @property(nonatomic, strong) SFSafariViewController *browser;
 @property(nonatomic, copy) NSString *deviceHTML;
 @property(nonatomic) BOOL browsingCloud;
+- (void)deliverShares;
 @property(nonatomic, strong) WKDownload *fileDownload;
 @property(nonatomic, strong) NSURL *temporaryDirectory;
 @property(nonatomic, strong) NSURL *audioFile;
@@ -20,6 +22,26 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
 @end
 
 @implementation PlayerController
+- (void)deliverShares {
+    if (!self.isViewLoaded) return;
+    NSURL *directory = TikSongShareDirectory();
+    if (!directory) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray *names = [[fm contentsOfDirectoryAtPath:directory.path error:nil] sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray *links = [NSMutableArray array];
+    for (NSString *name in names) {
+        if (![name.pathExtension isEqual:@"link"]) continue;
+        NSURL *file = [directory URLByAppendingPathComponent:name];
+        NSString *link = TikSongSharedLink([NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:nil]);
+        if (link) [links addObject:link];
+    }
+    if (!links.count) return;
+    NSData *encoded = [NSJSONSerialization dataWithJSONObject:links options:0 error:nil];
+    NSString *json = [[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding];
+    NSString *js = [NSString stringWithFormat:@"location.origin === 'https://tiksong.lovable.app' && (window.tikSongFinishShare = url => location.assign('app.tiksong.player://share-finished?url='+encodeURIComponent(url)), window.tikSongReceiveShares?.(%@))", json];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation { [self deliverShares]; }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithRed:25/255.0 green:26/255.0 blue:29/255.0 alpha:1];
@@ -100,6 +122,23 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     NSURL *url = action.request.URL;
     BOOL library = [url.scheme isEqualToString:@"https"] && [url.host isEqualToString:@"tiksong.lovable.app"] && !url.port;
     BOOL top = !action.targetFrame || action.targetFrame.mainFrame;
+    if (top && [url.scheme isEqual:@"app.tiksong.player"] && [url.host isEqual:@"share-finished"]) {
+        decision(WKNavigationActionPolicyCancel);
+        WKSecurityOrigin *origin = action.sourceFrame.securityOrigin;
+        if (!action.sourceFrame.mainFrame || ![origin.protocol isEqual:@"https"] || ![origin.host isEqual:@"tiksong.lovable.app"]) return;
+        NSURL *directory = TikSongShareDirectory();
+        if (!directory) return;
+        for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
+            if (![item.name isEqual:@"url"]) continue;
+            NSFileManager *fm = NSFileManager.defaultManager;
+            for (NSURL *file in [fm contentsOfDirectoryAtURL:directory includingPropertiesForKeys:nil options:0 error:nil]) {
+                if (![file.pathExtension isEqual:@"link"]) continue;
+                NSString *stored = [NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:nil];
+                if ([TikSongSharedLink(stored) isEqual:item.value]) [fm removeItemAtURL:file error:nil];
+            }
+        }
+        return;
+    }
     if (top && self.browsingCloud && library && [url.path isEqualToString:@"/~oauth/initiate"]) {
         for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
             if ([item.name isEqual:@"provider"] && [item.value isEqual:@"google"]) {
@@ -215,6 +254,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
 @property(nonatomic, strong) UIWindow *window;
 @end
 @implementation PlayerScene
+- (void)sceneDidBecomeActive:(UIScene *)scene { [(PlayerController *)self.window.rootViewController deliverShares]; }
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = [PlayerController new];

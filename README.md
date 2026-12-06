@@ -10,6 +10,8 @@ This project was built with [Lovable](https://lovable.dev).
 
 TikSong opens the **Song** tab with your playlists, or the sign-in screen on a new device. **Saved** is the default playlist for every song you import. **Continue with Google** opens a system browser sign-in sheet and returns the session to TikSong. Tap the download icon beside a song to keep it on this device. When the library is unreachable, the app opens saved music automatically. Open **On this device** inside Saved to reach your offline copies. Clearing app data removes your downloads.
 
+In TikTok, choose **Share → More → TikSong**. Android opens Import. On iPhone, tap **Done** in the share sheet, then open TikSong. Select **Preview sound → Add to Saved**. Shared links stay on the device until you finish or dismiss them, including while offline or signed out. When sideloading on iPhone, keep the TikSong Share extension enabled.
+
 Saved music opens in an artwork grid. Use the list button beside the filters to change the layout. **Settings → Match song cover** is on by default and colors the playback controls from the selected track. Files imported in earlier versions remain available.
 
 The Android package is `dist/mobile/TikSong.apk` (Android 8 or later with an up-to-date System WebView). Open the APK on the device to install it.
@@ -28,7 +30,7 @@ The mobile library checks GitHub Releases on launch, on return to the foreground
 Run `bun install --frozen-lockfile` from the project root. Both packaging scripts rebuild the player with Node and Vite. Each takes Python 3 and writes to `dist/mobile`.
 
 - **Android** — Set `ANDROID_HOME` to an Android SDK installation containing platform 36 or newer and Build Tools. Set `JAVA_HOME` to a JDK (tested with 21), then run `python mobile/android/build.py`. The first build creates a signing key and its password under `~/.tiksong/android/`. Keep a private backup of both files to sign compatible updates.
-- **iOS on macOS** — With Xcode selected, run `python3 mobile/ios/build.py` for a re-signable IPA. For a device-provisioned IPA, supply `--identity "Apple Development: …" --profile /path/to/profile.mobileprovision --bundle-id your.registered.app.id`. The profile must match the signing identity and include the target device.
+- **iOS on macOS** — With Xcode selected, run `python3 mobile/ios/build.py` for a re-signable IPA. For a device-provisioned IPA, supply `--identity "Apple Development: …" --profile /path/to/app.mobileprovision --share-profile /path/to/share.mobileprovision --bundle-id your.registered.app.id`. Both profiles must include the target device and the group `group.app.tiksong.player`. The extension uses the app bundle identifier followed by `.Share`.
 - **iOS cross-build** — Set `IPHONEOS_SDK` to an iPhoneOS SDK (tested with 16.5), `CLANG` and `LLD` to LLVM executables with Darwin support, and `RCODESIGN` to the apple-codesign executable. Run `python mobile/ios/build.py`. The script verifies the executable page hashes and bundled resources before writing the IPA.
 
 For each release, increase both fields in `mobile/version.json` before building. Run `python mobile/release-feed.py` after packaging to generate the AltStore source and its icon. Tag the matching source commit as `v<version>`. Create a draft GitHub Release for that tag, attach `TikSong.apk`, `TikSong-resign.ipa`, `TikSong.png` and `altstore.json` from `dist/mobile`, then publish it as the latest stable release.

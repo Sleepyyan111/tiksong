@@ -52,7 +52,7 @@ def main():
         "localizedDescription": "Save music to your device and listen offline with cover-matched playback controls.",
         "iconURL": url + "TikSong.png", "category": "entertainment",
         "versions": [entry, *(v for v in old if v["version"] != version)],
-        "appPermissions": {"entitlements": [], "privacy": {}},
+        "appPermissions": {"entitlements": ["com.apple.security.application-groups"], "privacy": {}},
     }
     feed = {"name": "TikSong", "identifier": "app.tiksong.source", "sourceURL": SOURCE,
             "website": REPO, "apps": [app], "news": []}

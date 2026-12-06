@@ -220,7 +220,7 @@ function Library({ saved, setSaved }: { saved: boolean; setSaved: (open: boolean
         </p>
       )}
       {!saved ? (
-        <button className="device-saved-playlist" onClick={() => setSaved(true)}>
+        <button className="device-saved-playlist saved-feature" onClick={() => setSaved(true)}>
           <span className="playlist-icon">
             <LibraryIcon size={24} />
           </span>

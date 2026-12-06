@@ -27,6 +27,7 @@ export function openHostedTab(event: MouseEvent | React.MouseEvent, path: string
 
 export function bindPlaylistNavigation() {
   let signedIn = false;
+  let submittedForm: HTMLInputElement | null = null;
   function refresh() {
     const nav = legacyTabs();
     if (!nav) { signedIn = false; return; }
@@ -44,6 +45,45 @@ export function bindPlaylistNavigation() {
       if (path === "/") { song.click(); return; }
     }
     if (path === "/playlists") {
+      const card = document.querySelector('a[href="/playlists/all"]');
+      card?.classList.add("saved-feature");
+      const header = document.querySelector<HTMLElement>("header:has(h1)");
+      const field = document.querySelector<HTMLInputElement>('input[placeholder="New playlist name"]');
+      if (field?.parentElement && header && !header.querySelector(".playlist-compose")) {
+        const form = field.parentElement;
+        form.id = "playlist-create";
+        const button = document.createElement("button");
+        button.className = "playlist-compose";
+        button.setAttribute("aria-controls", form.id);
+        const toggle = (open: boolean) => {
+          form.hidden = !open;
+          button.textContent = open ? "Cancel" : "New playlist";
+          button.setAttribute("aria-expanded", String(open));
+          if (open) field.focus();
+        };
+        toggle(false);
+        button.onclick = () => toggle(form.hidden);
+        form.addEventListener("click", event => {
+          if (field.value.trim() && (event.target as Element).closest("button")) submittedForm = field;
+        });
+        form.addEventListener("keydown", event => {
+          if (event.key === "Enter" && field.value.trim()) submittedForm = field;
+          if (event.key === "Escape") { toggle(false); button.focus(); }
+        });
+        field.setAttribute("aria-label", "New playlist name");
+        header.append(button);
+      }
+      if (submittedForm && (!submittedForm.isConnected || !submittedForm.value)) {
+        if (submittedForm === field && !field.parentElement?.hidden) header?.querySelector<HTMLButtonElement>(".playlist-compose")?.click();
+        submittedForm = null;
+      }
+      for (const meta of card?.parentElement?.querySelectorAll("a .type-meta") ?? []) {
+        const count = meta.textContent?.match(/^(\d+) tracks?\b/)?.[1];
+        const suffix = meta.lastChild;
+        if (!count || suffix?.nodeType !== Node.TEXT_NODE || !suffix.textContent) continue;
+        const label = suffix.textContent.replace(/\btracks?\b/, count === "1" ? "track" : "tracks");
+        if (suffix.textContent !== label) suffix.textContent = label;
+      }
       relabel(document.querySelector('a[href="/playlists/all"] .type-song'), "All songs", "Saved");
       for (const heading of document.querySelectorAll("section > h2.type-section"))
         relabel(heading, "Saved", "Bookmarked playlists");
@@ -55,10 +95,14 @@ export function bindPlaylistNavigation() {
       relabel(document.querySelector(".py-16 .type-section"), "Your Song playlist is empty", "Your Saved playlist is empty");
     } else if (path === "/import") {
       const intro = document.querySelector("h1 + p");
+      intro?.parentElement?.classList.add("import-page");
+      const formats = intro?.parentElement?.querySelector<HTMLElement>(".mt-10.type-meta");
+      if (formats?.querySelector(".type-caption")?.textContent === "Works with") formats.hidden = true;
       relabel(intro, "Paste a TikTok or SoundCloud link. The sound is saved to your Song playlist.",
-        "Paste a TikTok or SoundCloud link. The sound is saved to your Saved playlist.");
+        "Preview a TikTok or SoundCloud link, then add its sound to Saved.");
       const main = intro?.closest(".mx-auto.min-h-screen");
       for (const action of main?.querySelectorAll('button, [role="status"], a[href="/"], .space-y-3 > p') ?? []) {
+        if (action.tagName === "BUTTON") relabel(action, "Import", "Preview sound");
         relabel(action, "Add to Song", "Add to Saved");
         relabel(action, "Added to Song", "Added to Saved");
         relabel(action, "Open Song", "Open Saved");

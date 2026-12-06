@@ -1,0 +1,147 @@
+header:has(> .playlist-compose) {
+  position: relative;
+  padding-inline-end: 7.5rem;
+}
+.playlist-compose {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: .82rem;
+  font-weight: 650;
+}
+#playlist-create[hidden], .shared-import-notice [hidden] { display: none; }
+.saved-feature.saved-feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 102px;
+  margin-block: 8px 18px;
+  padding: 18px 48px 18px 18px;
+  border-radius: 19px;
+  border: 1px solid color-mix(in srgb, var(--primary) 23%, var(--border));
+  background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 13%, var(--card)), var(--card));
+  color: var(--foreground);
+  text-align: start;
+}
+.saved-feature::before {
+  content: "";
+  position: absolute;
+  right: -24px;
+  top: -50%;
+  bottom: -50%;
+  width: 38%;
+  z-index: -1;
+  transform: skewX(-23deg);
+  border-left: 1px solid color-mix(in srgb, var(--primary) 13%, transparent);
+  background: linear-gradient(90deg, transparent 26%, color-mix(in srgb, var(--primary) 5%, transparent) 26%);
+  pointer-events: none;
+}
+.saved-feature::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 24px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted-foreground);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.saved-feature > :first-child {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 56px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.saved-feature :is(strong, .type-song) {
+  display: block;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+.saved-feature :is(small, .type-meta) {
+  display: block;
+  margin-top: 5px;
+  font-size: .81rem;
+  color: var(--muted-foreground);
+}
+.import-page h1, header:has(> .playlist-compose) h1 {
+  font-size: clamp(2.1rem, 7.4vw, 2.85rem);
+  line-height: 1.08;
+  letter-spacing: -.055em;
+}
+.import-page h1 + p {
+  max-width: 36ch;
+  line-height: 1.5;
+}
+.import-page input[inputmode="url"], .import-page input[placeholder*="SoundCloud"] {
+  min-height: 48px;
+  font-size: 16px;
+}
+.import-page :is(form, div):has(> div > input[placeholder*="SoundCloud"]):focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.import-page > .type-caption:first-child { display: none; }
+.import-page:has(.shared-import-notice) .import-share-tip { display: none; }
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+  border-radius: 14px;
+}
+.import-share-tip {
+  margin-block: 22px;
+  padding-block: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: .84rem;
+  line-height: 1.5;
+}
+.shared-import-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 15px 0;
+  padding: 10px 6px 10px 15px;
+  border-radius: 14px;
+  border-inline-start: 3px solid var(--primary);
+  background: var(--card);
+  color: var(--foreground);
+}
+.shared-import-notice > div { flex: 1; min-width: 0; }
+.shared-import-notice strong { font-size: .92rem; }
+.shared-import-notice p { margin: 3px 0 0; font-size: .8rem; line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.shared-import-notice button { min-width: 44px; min-height: 44px; padding: 0 8px; color: var(--primary); font-weight: 650; }
+.shared-import-notice button:last-child { color: var(--muted-foreground); font-size: 1.35rem; }
+nav.glass a:focus-visible, .shared-import-notice button:focus-visible, .saved-feature:focus-visible, .playlist-compose:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+:is(.mini-player,.fixed.inset-x-0.z-30) button[aria-label="Next"],
+.fixed.inset-0[aria-hidden] button:is([aria-label="Queue"],[aria-label="Shuffle"],[aria-label="Repeat"]) {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.fixed.inset-0[aria-hidden] .player-track-details { padding-block-start: 4px; }
+@media (max-width: 340px) {
+  .saved-feature.saved-feature { gap: 12px; padding-inline-start: 12px; }
+  .shared-import-notice { flex-wrap: wrap; }
+  .shared-import-notice > div { min-width: 9rem; }
+}

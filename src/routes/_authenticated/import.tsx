@@ -129,10 +129,9 @@ function ImportPage() {
   };
 
   return (
-    <div className="pt-6">
-      <div className="type-caption">Import</div>
+    <div className="import-page pt-6">
       <h1 className="type-large mt-1">Import audio</h1>
-      <p className="type-meta mt-2">Paste a TikTok or SoundCloud link. The sound is saved to your Saved playlist.</p>
+      <p className="type-meta mt-2">Preview a TikTok or SoundCloud link, then add its sound to Saved.</p>
 
       <form onSubmit={(event) => { event.preventDefault(); if (stage === "idle") void fetchPreview(); }}>
       <div className="mt-6 rounded-2xl bg-card p-2 border border-border">
@@ -163,7 +162,7 @@ function ImportPage() {
           disabled={!url || stage === "reading"}
           className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[0.9375rem] font-semibold text-primary-foreground disabled:opacity-40"
         >
-          {stage === "reading" ? <><Loader2 className="h-4 w-4 animate-spin" /> Reading link…</> : "Import"}
+          {stage === "reading" ? <><Loader2 className="h-4 w-4 animate-spin" /> Reading link…</> : "Preview sound"}
         </Button>
       ) : null}
       </form>
@@ -210,10 +209,6 @@ function ImportPage() {
         </div>
       )}
 
-      <div className="mt-10 type-meta">
-        <div className="type-caption mb-2">Works with</div>
-        tiktok.com/@user/video/… · vm.tiktok.com/… · vt.tiktok.com/… · tiktok.com/t/… · soundcloud.com/artist/track · on.soundcloud.com/…
-      </div>
     </div>
   );
 }

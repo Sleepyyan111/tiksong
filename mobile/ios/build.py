@@ -45,11 +45,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--identity", help="Apple signing identity in the macOS keychain")
     parser.add_argument("--profile", type=Path, help="Matching device provisioning profile")
+    parser.add_argument("--share-profile", type=Path, help="Provisioning profile for the Share extension")
     parser.add_argument("--bundle-id", default="app.tiksong.player")
     args = parser.parse_args()
     mac = sys.platform == "darwin"
     if bool(args.identity) != bool(args.profile) or (args.identity and not mac):
         parser.error("--identity and --profile are used together on macOS")
+    if bool(args.profile) != bool(args.share_profile):
+        parser.error("Provide both app and Share extension profiles for a provisioned build")
     run("node", ROOT / "mobile/build-ui.mjs")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -61,6 +64,12 @@ def main():
         info["CFBundleShortVersionString"] = release["version"]
         info["CFBundleVersion"] = str(release["build"])
         (app / "Info.plist").write_bytes(plistlib.dumps(info))
+        extension = app / "PlugIns/TikSongShare.appex"
+        extension.mkdir(parents=True)
+        share_info = plistlib.loads((SRC / "Share-Info.plist").read_bytes())
+        share_info.update(CFBundleIdentifier=args.bundle_id + ".Share",
+                          CFBundleVersion=info["CFBundleVersion"], CFBundleShortVersionString=release["version"])
+        (extension / "Info.plist").write_bytes(plistlib.dumps(share_info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
         shutil.copyfile(OUT / "online-theme.js", app / "online-theme.js")
         shutil.copyfile(OUT / "early-styles.js", app / "early-styles.js")
@@ -68,49 +77,62 @@ def main():
         shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
         for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:
             (app / (name + ".png")).write_bytes(icon(size))
-        frameworks = [arg for framework in ("UIKit", "Foundation", "WebKit", "AVFAudio", "CoreGraphics", "SafariServices")
-                      for arg in ("-framework", framework)]
-        if mac:
-            run("xcrun", "--sdk", "iphoneos", "clang", "-target", "arm64-apple-ios16.4", "-fobjc-arc",
-                "-fblocks", "-Os", SRC / "TikSong.m", SRC / "BrowserLogin.m", *frameworks, "-o", app / "TikSong")
-            sign = ["codesign", "--force", "--sign", args.identity or "-"]
-            if args.profile:
-                profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", args.profile]))
-                prefix = profile["ApplicationIdentifierPrefix"][0]
-                identifier = prefix + "." + args.bundle_id
+        targets = [
+            (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
+            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox"],
+             ["UIKit", "Foundation", "WebKit", "AVFAudio", "CoreGraphics", "SafariServices"], args.profile),
+        ]
+        for bundle, executable, sources, libraries, profile_path in targets:
+            share = bundle == extension
+            frameworks = [arg for library in libraries for arg in ("-framework", library)]
+            entitlements = {"com.apple.security.application-groups": ["group.app.tiksong.player"]}
+            ent = work / (executable + "-entitlements.plist")
+            if profile_path:
+                profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile_path]))
+                identifier = profile["ApplicationIdentifierPrefix"][0] + "." + (share_info if share else info)["CFBundleIdentifier"]
                 allowed = profile["Entitlements"]
-                if not fnmatch.fnmatchcase(identifier, allowed["application-identifier"]):
-                    raise ValueError("The provisioning profile does not cover this bundle identifier")
-                entitlements = {"application-identifier": identifier,
-                                "com.apple.developer.team-identifier": profile["TeamIdentifier"][0],
-                                "get-task-allow": allowed.get("get-task-allow", False)}
-                ent = work / "entitlements.plist"
-                ent.write_bytes(plistlib.dumps(entitlements))
-                shutil.copyfile(args.profile, app / "embedded.mobileprovision")
-                sign += ["--entitlements", ent, "--generate-entitlement-der"]
-            run(*sign, app)
-            run("codesign", "--verify", "--strict", app)
-        else:
-            sdk = Path(os.environ["IPHONEOS_SDK"])
-            version = plistlib.loads((sdk / "SDKSettings.plist").read_bytes())["Version"]
-            objects = []
-            for name in ("TikSong", "BrowserLogin"):
-                obj = work / (name + ".o")
-                run(os.environ.get("CLANG", "clang"), "-target", "arm64-apple-ios16.4", "-isysroot", sdk,
-                    "-fobjc-arc", "-fblocks", "-Os", "-c", SRC / (name + ".m"), "-o", obj)
-                objects.append(obj)
-            run(os.environ.get("LLD", "ld.lld"), "-flavor", "darwin", "-arch", "arm64", "-platform_version",
-                "ios", "16.4", version, "-syslibroot", sdk, "-o", app / "TikSong", *objects,
-                *frameworks, "-lobjc", "-lSystem", "-adhoc_codesign", "-dead_strip")
-            signer = os.environ.get("RCODESIGN", "rcodesign")
-            run(signer, "sign", "--timestamp-url", "none", app)
+                if not fnmatch.fnmatchcase(identifier, allowed["application-identifier"]) or not any(
+                    fnmatch.fnmatchcase("group.app.tiksong.player", group) for group in allowed.get("com.apple.security.application-groups", [])
+                ):
+                    raise ValueError(f"The profile must cover {identifier} and the TikSong app group")
+                entitlements.update({"application-identifier": identifier,
+                                     "com.apple.developer.team-identifier": profile["TeamIdentifier"][0],
+                                     "get-task-allow": allowed.get("get-task-allow", False)})
+                shutil.copyfile(profile_path, bundle / "embedded.mobileprovision")
+            ent.write_bytes(plistlib.dumps(entitlements))
+            flags = ["-target", "arm64-apple-ios16.4", "-fobjc-arc", "-fblocks", "-Os"]
+            if share:
+                flags.append("-fapplication-extension")
+            if mac:
+                run("xcrun", "--sdk", "iphoneos", "clang", *flags, *(SRC / (n + ".m") for n in sources), *frameworks,
+                    *(["-Wl,-e,_NSExtensionMain", "-lextension"] if share else []), "-o", bundle / executable)
+                run("codesign", "--force", "--sign", args.identity or "-", "--entitlements", ent,
+                    "--generate-entitlement-der", bundle)
+                run("codesign", "--verify", "--strict", bundle)
+            else:
+                sdk = Path(os.environ["IPHONEOS_SDK"])
+                version = plistlib.loads((sdk / "SDKSettings.plist").read_bytes())["Version"]
+                objects = []
+                for source in sources:
+                    obj = work / (source + ".o")
+                    run(os.environ.get("CLANG", "clang"), *flags, "-isysroot", sdk,
+                        "-c", SRC / (source + ".m"), "-o", obj)
+                    objects.append(obj)
+                run(os.environ.get("LLD", "ld.lld"), "-flavor", "darwin", "-arch", "arm64", "-platform_version",
+                    "ios", "16.4", version, "-syslibroot", sdk, "-o", bundle / executable, *objects, *frameworks,
+                    *(["-e", "_NSExtensionMain", "-application_extension"] if share else []),
+                    "-lobjc", "-lSystem", "-adhoc_codesign", "-dead_strip")
+                subprocess.run([os.environ.get("RCODESIGN", "rcodesign"), "sign", "--timestamp-url", "none",
+                                "--entitlements-xml-file", ent.name,
+                                *([] if share else ["--exclude", "PlugIns/TikSongShare.appex"]),
+                                str(bundle)], cwd=work, check=True)
         name = "TikSong.ipa" if args.profile else "TikSong-resign.ipa"
         with zipfile.ZipFile(work / name, "w") as archive:
             for entry in app.rglob("*"):
                 if entry.is_file():
                     item = zipfile.ZipInfo.from_file(entry, entry.relative_to(work).as_posix())
                     item.create_system = 3
-                    item.external_attr = (0o100755 if entry.name == "TikSong" else 0o100644) << 16
+                    item.external_attr = (0o100755 if entry.name in ("TikSong", "TikSongShare") else 0o100644) << 16
                     archive.writestr(item, entry.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
         verify(work / name)
         shutil.copyfile(work / name, OUT / name)

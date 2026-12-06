@@ -21,12 +21,15 @@ function MobileActions() {
   const update = useReleaseUpdate();
   const [online, setOnline] = useState(navigator.onLine);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [importSlot, setImportSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     let anchor: HTMLElement | null = null;
     const navigation = bindPlaylistNavigation();
     const refresh = () => {
       navigation.refresh();
       const path = location.pathname;
+      const page = path === "/import" ? document.querySelector<HTMLElement>("h1")?.parentElement : null;
+      setImportSlot(page ?? null);
       const heading =
         path === "/auth"
           ? document.querySelector("form")
@@ -62,6 +65,7 @@ function MobileActions() {
   }, []);
   return (
     <>
+      {importSlot && createPortal(<p className="import-share-tip">From TikTok, tap <strong>Share → More → TikSong</strong> to send a link here.</p>, importSlot)}
       {slot &&
         createPortal(
           <div className="mobile-library-links">

@@ -2,6 +2,7 @@ import { applyCoverColor } from "../lib/cover-color";
 import { adaptHostedMediaArtwork } from "../lib/media-artwork";
 import { attachMobileActions } from "./hosted-library";
 import { adaptHostedAudio } from "./hosted-audio";
+import { installSharedImports } from "./shared-import";
 
 // Installed apps can open an older hosted library. Use its visible mini-player
 // until that deployment supplies artwork tokens through PlayerProvider itself.
@@ -81,5 +82,18 @@ function enhanceHostedPlayer() {
   refresh();
 }
 
-enhanceHostedPlayer();
-attachMobileActions();
+const showShares = installSharedImports();
+function mountLibrary() {
+  // The host sends server-rendered routes. Let React claim the markup before
+  // inserting native controls or dispatching input into a controlled form.
+  const control = document.querySelector("h1") ?? document.querySelector("nav a, form input, main button, .fixed button");
+  if (!control || !Object.keys(control).some(key => key.startsWith("__reactFiber$"))) {
+    window.setTimeout(mountLibrary, 100);
+    return;
+  }
+  enhanceHostedPlayer();
+  attachMobileActions();
+  showShares?.();
+}
+if (location.origin === "https://tiksong.lovable.app" &&
+    !document.documentElement.matches("[data-native-login], [data-device-library]")) mountLibrary();

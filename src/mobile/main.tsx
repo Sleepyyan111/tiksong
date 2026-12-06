@@ -7,6 +7,9 @@ import { DeviceLibrary } from "./DeviceLibrary";
 import "../styles.css";
 import "./mobile.css";
 import "./interface.css";
+import { installSharedImports } from "./shared-import";
+
+installSharedImports()?.();
 
 createRoot(document.getElementById("app")!).render(
   <QueryClientProvider client={new QueryClient()}>

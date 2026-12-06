@@ -3,6 +3,8 @@ package app.tiksong.player;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.ConnectivityManager;
@@ -14,6 +16,12 @@ import android.webkit.*;
 import android.widget.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
 
 public final class MainActivity extends Activity {
     private static final String HOME = "https://tiksong.lovable.app/";
@@ -25,6 +33,8 @@ public final class MainActivity extends Activity {
     private String onlineTheme;
     private String earlyStyles;
     private boolean cloud;
+    private static final Pattern TIKTOK = Pattern.compile(
+        "https?://(?:(?:www\\.|m\\.)?tiktok\\.com/@[\\w.-]+/(?:video|photo)/[0-9]+|(?:vm|vt)\\.tiktok\\.com/[\\w-]+/?|(?:www\\.)?tiktok\\.com/t/[\\w-]+/?|m\\.tiktok\\.com/v/[0-9]+)", Pattern.CASE_INSENSITIVE);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,11 +62,18 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView w, String url) {
                 if (cloud && url.startsWith(HOME)) w.evaluateJavascript(
-                    earlyStyles + "\n" + onlineTheme, null);
+                    earlyStyles + "\n" + onlineTheme, ignored -> deliverShares());
+                else if (!cloud) deliverShares();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri url = request.getUrl();
+                if ("app.tiksong.player".equals(url.getScheme()) && "share-finished".equals(url.getHost())) {
+                    String link = url.getQueryParameter("url");
+                    if (link != null && w.getUrl() != null && w.getUrl().startsWith(HOME))
+                        getSharedPreferences("shared-links", MODE_PRIVATE).edit().remove(link).apply();
+                    return true;
+                }
                 String version = UpdateActivity.releaseVersion(url);
                 if (request.hasGesture() && version != null) {
                     startActivity(new Intent(MainActivity.this, UpdateActivity.class).putExtra("version", version));
@@ -108,9 +125,53 @@ public final class MainActivity extends Activity {
         devicePage = readAsset("device.html");
         onlineTheme = readAsset("online-theme.js");
         earlyStyles = readAsset("early-styles.js");
+        if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receiveShare(getIntent());
         ConnectivityManager network = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         if (network.getActiveNetwork() == null) showDownloads();
         else openLibrary("");
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (receiveShare(intent)) deliverShares();
+    }
+
+    private boolean receiveShare(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return false;
+        // Consume the launch intent once, even if Android restores the activity later.
+        setIntent(new Intent(this, MainActivity.class));
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        ClipData clips = intent.getClipData();
+        ArrayList<CharSequence> candidates = new ArrayList<>();
+        if (text != null) candidates.add(text);
+        if (clips != null) for (int i = 0; i < Math.min(clips.getItemCount(), 8); i++) {
+            ClipData.Item item = clips.getItemAt(i);
+            if (item.getText() != null) candidates.add(item.getText());
+            if (item.getUri() != null) candidates.add(item.getUri().toString());
+        }
+        for (CharSequence candidate : candidates) {
+            Matcher match = TIKTOK.matcher(candidate.subSequence(0, Math.min(16384, candidate.length())));
+            if (!match.find()) continue;
+            SharedPreferences inbox = getSharedPreferences("shared-links", MODE_PRIVATE);
+            Uri uri = Uri.parse(match.group());
+            String url = "https://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + uri.getEncodedPath().replaceFirst("/$", "");
+            if (!inbox.contains(url)) inbox.edit().putString(url, System.currentTimeMillis() + "-" + UUID.randomUUID()).apply();
+            return true;
+        }
+        notice("Share a TikTok video or photo link to import its sound.");
+        return false;
+    }
+
+    private void deliverShares() {
+        SharedPreferences inbox = getSharedPreferences("shared-links", MODE_PRIVATE);
+        ArrayList<String> links = new ArrayList<>(inbox.getAll().keySet());
+        if (links.isEmpty() || isDestroyed()) return;
+        Collections.sort(links, (a, b) -> inbox.getString(a, "").compareTo(inbox.getString(b, "")));
+        String script = "location.origin === 'https://tiksong.lovable.app' && " +
+            "(window.tikSongFinishShare = url => location.assign('app.tiksong.player://share-finished?url='+encodeURIComponent(url)), " +
+            "window.tikSongReceiveShares?.(" + new JSONArray(links) + "))";
+        web.evaluateJavascript(script, null);
     }
 
     private void signIn() {
