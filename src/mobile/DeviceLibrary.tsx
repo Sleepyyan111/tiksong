@@ -19,6 +19,7 @@ import { formatBytes, useDownloads } from "@/lib/downloads";
 import { usePlayer } from "@/lib/player";
 import { ACCENTS, useSettings } from "@/lib/settings";
 import { formatTime } from "@/lib/tiktok-url";
+import { useRouteMotion } from "@/lib/route-motion";
 import type { Track } from "@/lib/tracks";
 import { altStoreLink, assetURL, installedVersion } from "./releases";
 import { useReleaseUpdate } from "./use-release-update";
@@ -121,6 +122,7 @@ const TrackList = memo(function TrackList({
 });
 
 function Library({ saved, setSaved }: { saved: boolean; setSaved: (open: boolean) => void }) {
+  const panel = useRouteMotion(saved ? "/playlists/all" : "/playlists");
   const { offline, bytes, loading, storageError, remove } = useDownloads();
   const player = usePlayer();
   const online = useOnline();
@@ -187,6 +189,7 @@ function Library({ saved, setSaved }: { saved: boolean; setSaved: (open: boolean
           <Settings2 size={19} />
         </button>
       </header>
+      <div ref={panel}>
       <section className="library-heading">
         <div>
           <h1>{saved ? "Saved" : "Playlists"}</h1>
@@ -287,6 +290,7 @@ function Library({ saved, setSaved }: { saved: boolean; setSaved: (open: boolean
           </div>
         )
       )}
+      </div>
       <nav className="device-dock" aria-label="Library navigation">
         <button
           aria-current="page"

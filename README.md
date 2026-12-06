@@ -8,6 +8,8 @@ This project was built with [Lovable](https://lovable.dev).
 
 ## Mobile downloads
 
+Music keeps playing when you leave TikSong or lock the screen. A temporary audio interruption can pause the current song. Playback resumes when the system gives TikSong audio focus again. A manual pause stays paused. If another player takes over permanently, tap Play in TikSong or the system media controls.
+
 TikSong opens the **Song** tab with your playlists, or the sign-in screen on a new device. **Saved** is the default playlist for every song you import. **Continue with Google** opens a system browser sign-in sheet and returns the session to TikSong. Tap the download icon beside a song to keep it on this device. When the library is unreachable, the app opens saved music automatically. Open **On this device** inside Saved to reach your offline copies. Clearing app data removes your downloads.
 
 In TikTok, choose **Share → More → TikSong**. Android opens Import. On iPhone, tap **Done** in the share sheet, then open TikSong. Select **Preview sound → Add to Saved**. Shared links stay on the device until you finish or dismiss them, including while offline or signed out. When sideloading on iPhone, keep the TikSong Share extension enabled.

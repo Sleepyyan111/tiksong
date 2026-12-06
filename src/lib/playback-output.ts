@@ -29,6 +29,7 @@ export class PlaybackOutput {
   constructor(private readonly settings: () => OutputSettings) {}
 
   prepare(element: HTMLAudioElement) {
+    window.tikSongMusic?.select(element, () => this.wakeContext());
     if (!this.channels.has(element)) {
       const channel: Channel = { events: new AbortController(), running: false };
       this.channels.set(element, channel);
@@ -59,9 +60,13 @@ export class PlaybackOutput {
         if (channel.gain) this.nativeVolume.set!.call(element, 1);
       }
     }
+    this.wakeContext();
+    this.update(element);
+  }
+
+  private wakeContext() {
     if (this.context && this.context.state !== "running")
       void this.context.resume().catch(() => {});
-    this.update(element);
   }
 
   update(element: HTMLAudioElement) {

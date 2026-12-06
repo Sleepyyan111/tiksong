@@ -68,9 +68,7 @@ nav.glass a[data-status="active"]::after {
   }
 
   /* Route content moves independently of the persistent navigation and player. */
-  .mx-auto.min-h-screen.max-w-xl > :first-child,
-  .max-w-sm:has(> form) > :first-child,
-  .library-heading {
+  .max-w-sm:has(> form) > :first-child {
     animation: tiksong-arrive 240ms var(--tiksong-ease) backwards;
   }
   .max-w-sm:has(> form) > form {

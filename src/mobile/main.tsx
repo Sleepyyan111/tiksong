@@ -8,7 +8,9 @@ import "../styles.css";
 import "./mobile.css";
 import "./interface.css";
 import { installSharedImports } from "./shared-import";
+import { installBackgroundPlayback } from "./background-playback";
 
+installBackgroundPlayback();
 installSharedImports()?.();
 
 createRoot(document.getElementById("app")!).render(

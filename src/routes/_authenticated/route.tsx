@@ -1,4 +1,5 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/react-router";
+import { useRouteMotion } from "@/lib/route-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { PlayerProvider } from "@/lib/player";
 import { DownloadsProvider } from "@/lib/downloads";
@@ -17,6 +18,8 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function Layout() {
+  const path = useRouterState({ select: state => state.location.pathname });
+  const panel = useRouteMotion(path);
   const { data: status } = useQuery(myStatusQuery);
   if (status?.banned) return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-8 text-center">
@@ -28,7 +31,7 @@ function Layout() {
   return (
     <DownloadsProvider>
     <PlayerProvider>
-      <div className="mx-auto min-h-screen max-w-xl px-5 pb-44 pt-[max(env(safe-area-inset-top),20px)]">
+      <div ref={panel} className="mx-auto min-h-screen max-w-xl px-5 pb-44 pt-[max(env(safe-area-inset-top),20px)]">
         <Outlet />
       </div>
       <MiniPlayer />

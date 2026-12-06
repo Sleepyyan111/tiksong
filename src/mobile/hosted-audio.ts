@@ -8,6 +8,13 @@ export function adaptHostedAudio() {
   const play = prototype.play;
   const volume = Object.getOwnPropertyDescriptor(prototype, "volume")!;
   const attached = new Set<HTMLAudioElement>();
+  const previews = new WeakSet<HTMLAudioElement>();
+  let startingPreview = false;
+  const checkPreview = (event: Event) => {
+    startingPreview = event.target instanceof Element && !!event.target.closest('button[aria-label="Play preview"]');
+    if (startingPreview) setTimeout(() => { startingPreview = false; }, 0);
+  };
+  document.addEventListener("click", checkPreview, true);
   const settings: OutputSettings = { volume: 1, fade: false, seconds: 6 };
   const output = new PlaybackOutput(() => settings);
   let savedPlayer: string | null;
@@ -34,6 +41,8 @@ export function adaptHostedAudio() {
   }
   function hostedPlay(this: HTMLMediaElement) {
     if (!(this instanceof HTMLAudioElement) || this.isConnected) return play.call(this);
+    if (startingPreview) previews.add(this);
+    if (previews.has(this)) return play.call(this);
     const audio = this;
     readSettings(volume.get!.call(audio));
     if (!attached.has(audio)) {
@@ -68,6 +77,7 @@ export function adaptHostedAudio() {
   }
   prototype.play = hostedPlay;
   return () => {
+    document.removeEventListener("click", checkPreview, true);
     if (prototype.play === hostedPlay) prototype.play = play;
     for (const audio of attached) Reflect.deleteProperty(audio, "volume");
     output.dispose();

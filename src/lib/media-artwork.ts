@@ -20,22 +20,28 @@ export function publishMediaMetadata(
       album,
       artwork: url ? [{ src: url, sizes: "192x192", type: "image/png" }] : [],
     });
+  return prepareMediaThumbnail(source, (url) => write(url === null ? metadata : details(url)));
+}
+
+// null falls back to the original artwork, undefined publishes track details while preparing.
+export function prepareMediaThumbnail(source: string, write: (url: string | null | undefined) => void): () => void {
   const cached = thumbnails.get(source);
   if (cached) {
-    write(details(cached));
+    write(cached);
     return () => {};
   }
-  write(details());
+  if (document.hidden) { write(null); return () => {}; }
+  write(undefined);
   let active = true;
   let image: HTMLImageElement | undefined;
   let timer: ReturnType<typeof setTimeout>;
-  function finish(value: MediaMetadata) {
+  function finish(value: string | null) {
     if (!active) return;
     dispose();
     write(value);
   }
   function onVisibilityChange() {
-    if (document.hidden) finish(metadata!);
+    if (document.hidden) finish(null);
   }
   function dispose() {
     active = false;
@@ -66,7 +72,7 @@ export function publishMediaMetadata(
       canvas.width = canvas.height = edge;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        finish(metadata!);
+        finish(null);
         return;
       }
       const side = Math.min(image.naturalWidth, image.naturalHeight);
@@ -84,9 +90,9 @@ export function publishMediaMetadata(
       const url = canvas.toDataURL("image/png");
       if (thumbnails.size >= 12) thumbnails.delete(thumbnails.keys().next().value!);
       thumbnails.set(source!, url);
-      finish(details(url));
+      finish(url);
     } catch {
-      finish(metadata!);
+      finish(null);
     }
   }
   document.addEventListener("visibilitychange", onVisibilityChange);

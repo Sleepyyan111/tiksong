@@ -1,3 +1,5 @@
+import { animateRoute } from "../lib/route-motion";
+
 // Installed apps can still receive the older five-tab library from the host.
 // Navigate with its router links so opening Saved never restarts the player.
 function relabel(element: Element | null, oldText: string, text: string) {
@@ -27,11 +29,18 @@ export function openHostedTab(event: MouseEvent | React.MouseEvent, path: string
 
 export function bindPlaylistNavigation() {
   let signedIn = false;
+  let previousPath: string | null = null;
+  let motion: Animation | undefined;
   let submittedForm: HTMLInputElement | null = null;
   function refresh() {
     const nav = legacyTabs();
-    if (!nav) { signedIn = false; return; }
+    if (!nav) { signedIn = false; previousPath = null; return; }
     const path = location.pathname.replace(/\/$/, "") || "/";
+    if (previousPath && previousPath !== path) {
+      motion?.cancel();
+      motion = animateRoute(document.querySelector(".mx-auto.min-h-screen.max-w-xl"), previousPath, path);
+    }
+    previousPath = path;
     const song = tab(nav, "/playlists");
     if (!song) return;
     nav.dataset["playlistTabs"] = "";
@@ -115,5 +124,5 @@ export function bindPlaylistNavigation() {
     if (event.target.closest('a[href="/playlists/all"]')) openHostedTab(event, "/");
   };
   document.addEventListener("click", openSaved, true);
-  return { refresh, dispose: () => document.removeEventListener("click", openSaved, true) };
+  return { refresh, dispose: () => { motion?.cancel(); document.removeEventListener("click", openSaved, true); } };
 }

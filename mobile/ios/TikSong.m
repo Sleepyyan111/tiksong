@@ -8,6 +8,56 @@
 static NSString *const LibraryOrigin = @"https://tiksong.lovable.app/";
 static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/releases/latest/download/altstore.json";
 
+@interface MusicSession : NSObject <WKScriptMessageHandler>
+@property(nonatomic, weak) WKWebView *web;
+@property(nonatomic) BOOL wantsMusic;
+@property(nonatomic) BOOL interrupted;
+@end
+@implementation MusicSession
+- (instancetype)init {
+    if ((self = [super init])) {
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        AVAudioSession *audio = AVAudioSession.sharedInstance;
+        [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:audio];
+        [center addObserver:self selector:@selector(routeChange:) name:AVAudioSessionRouteChangeNotification object:audio];
+    }
+    return self;
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
+    if (!message.frameInfo.mainFrame || ![origin.protocol isEqual:@"https"] || ![origin.host isEqual:@"tiksong.lovable.app"]) return;
+    if ([message.body isEqual:@"playing"]) {
+        if (!self.wantsMusic) [AVAudioSession.sharedInstance setActive:YES error:nil];
+        self.wantsMusic = YES;
+    } else if ([message.body isEqual:@"paused"] || [message.body isEqual:@"ended"]) {
+        self.wantsMusic = NO;
+        self.interrupted = NO;
+    }
+}
+- (void)command:(NSString *)action {
+    [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.tikSongMusic?.command('%@')", action] completionHandler:nil];
+}
+- (void)interruption:(NSNotification *)note {
+    NSDictionary *info = note.userInfo;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan) {
+            self.interrupted = self.wantsMusic;
+            if (self.interrupted) [self command:@"interrupt"];
+        } else if (self.interrupted) {
+            self.interrupted = NO;
+            BOOL allowed = ([info[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue] & AVAudioSessionInterruptionOptionShouldResume) != 0;
+            if (allowed && self.wantsMusic && [AVAudioSession.sharedInstance setActive:YES error:nil]) [self command:@"resume"];
+            else [self command:@"cancel"];
+        }
+    });
+}
+- (void)routeChange:(NSNotification *)note {
+    if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
+        dispatch_async(dispatch_get_main_queue(), ^{ self.interrupted = NO; [self command:@"pause"]; });
+}
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+@end
+
 @interface PlayerController : UIViewController <WKNavigationDelegate, WKDownloadDelegate, UIDocumentInteractionControllerDelegate, SFSafariViewControllerDelegate>
 @property(nonatomic, strong) WKWebView *webView;
 @property(nonatomic, strong) BrowserLogin *login;
@@ -48,6 +98,8 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     config.allowsInlineMediaPlayback = YES;
+    MusicSession *music = [MusicSession new];
+    [config.userContentController addScriptMessageHandler:music name:@"tikSongPlayback"];
     NSString *onlineTheme = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"online-theme" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
     NSString *earlyStyles = [NSString stringWithContentsOfURL:[[NSBundle mainBundle] URLForResource:@"early-styles" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:earlyStyles
@@ -58,6 +110,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
         injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    music.web = self.webView;
     self.webView.navigationDelegate = self;
     self.webView.opaque = NO;
     self.webView.backgroundColor = self.view.backgroundColor;

@@ -74,6 +74,9 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
 
   const current = queue.find((t) => t.id === currentId) ?? null;
   useEffect(() => applyCoverColor(current?.coverUrl), [current?.coverUrl]);
+  useEffect(() => {
+    if (current) window.tikSongMusic?.details(current.title, current.artist ?? current.creator ?? "", current.coverUrl);
+  }, [current?.id, current?.title, current?.artist, current?.creator, current?.coverUrl]);
 
   // restore
   useEffect(() => {

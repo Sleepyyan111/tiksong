@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private String devicePage;
     private String onlineTheme;
     private String earlyStyles;
-    private boolean cloud;
+    private MusicHost music;
     private static final Pattern TIKTOK = Pattern.compile(
         "https?://(?:(?:www\\.|m\\.)?tiktok\\.com/@[\\w.-]+/(?:video|photo)/[0-9]+|(?:vm|vt)\\.tiktok\\.com/[\\w-]+/?|(?:www\\.)?tiktok\\.com/t/[\\w-]+/?|m\\.tiktok\\.com/v/[0-9]+)", Pattern.CASE_INSENSITIVE);
 
@@ -49,7 +49,10 @@ public final class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
-        web = new WebView(this);
+        boolean continuing = MusicHost.current != null;
+        music = MusicHost.attach(this);
+        web = music.web;
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setBackgroundColor(Color.rgb(25, 26, 29));
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -57,13 +60,14 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView w, String url, android.graphics.Bitmap icon) { music.leavingDocument(); }
             @Override public void onPageCommitVisible(WebView w, String url) {
-                if (cloud && url.startsWith(HOME)) w.evaluateJavascript(earlyStyles, null);
+                if (music.cloud && url.startsWith(HOME)) w.evaluateJavascript(earlyStyles, null);
             }
             @Override public void onPageFinished(WebView w, String url) {
-                if (cloud && url.startsWith(HOME)) w.evaluateJavascript(
-                    earlyStyles + "\n" + onlineTheme, ignored -> deliverShares());
-                else if (!cloud) deliverShares();
+                if (music.cloud && url.startsWith(HOME)) w.evaluateJavascript(
+                    earlyStyles + "\n" + onlineTheme, ignored -> { if (!isDestroyed()) { music.connect(); deliverShares(); } });
+                else if (!music.cloud) { music.connect(); deliverShares(); }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
@@ -79,15 +83,15 @@ public final class MainActivity extends Activity {
                     startActivity(new Intent(MainActivity.this, UpdateActivity.class).putExtra("version", version));
                     return true;
                 }
-                if ("app.tiksong.player://downloads".equals(url.toString()) && cloud) {
+                if ("app.tiksong.player://downloads".equals(url.toString()) && music.cloud) {
                     showDownloads(); return true;
                 }
                 if ("https".equals(url.getScheme()) && "tiksong.lovable.app".equals(url.getHost()) && url.getPort() == -1) {
-                    if (!cloud && HOME.equals(url.toString())) { openLibrary(""); return true; }
-                    if (cloud && "/~oauth/initiate".equals(url.getPath()) && "google".equals(url.getQueryParameter("provider"))) {
+                    if (!music.cloud && HOME.equals(url.toString())) { openLibrary(""); return true; }
+                    if (music.cloud && "/~oauth/initiate".equals(url.getPath()) && "google".equals(url.getQueryParameter("provider"))) {
                         signIn(); return true;
                     }
-                    cloud = true;
+                    music.cloud = true;
                     return false;
                 }
                 if ("https".equals(url.getScheme())) {
@@ -97,10 +101,10 @@ public final class MainActivity extends Activity {
                 return true;
             }
             @Override public void onReceivedHttpError(WebView w, WebResourceRequest request, WebResourceResponse response) {
-                if (cloud && request.isForMainFrame() && response.getStatusCode() >= 500) showDownloads();
+                if (music.cloud && request.isForMainFrame() && response.getStatusCode() >= 500) showDownloads();
             }
             @Override public void onReceivedError(WebView w, WebResourceRequest request, WebResourceError error) {
-                if (cloud && request.isForMainFrame()) {
+                if (music.cloud && request.isForMainFrame()) {
                     showDownloads();
                     notice("Online library unavailable. Your downloads are ready.");
                 }
@@ -126,6 +130,7 @@ public final class MainActivity extends Activity {
         onlineTheme = readAsset("online-theme.js");
         earlyStyles = readAsset("early-styles.js");
         if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receiveShare(getIntent());
+        if (continuing) { deliverShares(); return; }
         ConnectivityManager network = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         if (network.getActiveNetwork() == null) showDownloads();
         else openLibrary("");
@@ -206,12 +211,12 @@ public final class MainActivity extends Activity {
 
     private void notice(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
     private void openLibrary(String session) {
-        cloud = true;
+        music.cloud = true;
         web.loadDataWithBaseURL(HOME, readAsset("login.html").replace("TIKSONG_SESSION_DATA", session),
                 "text/html", "UTF-8", HOME + "auth");
     }
     private void showDownloads() {
-        cloud = false;
+        music.cloud = false;
         web.stopLoading();
         // The bundled player and the first-party library share the same persistent download store.
         web.loadDataWithBaseURL(HOME, devicePage, "text/html", "UTF-8", HOME + "device");
@@ -231,7 +236,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed() { handleBack(); }
     private void handleBack() {
-        if (cloud) {
+        if (music.cloud) {
             if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
             return;
         }
@@ -242,7 +247,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (login != null) login.close();
         if (picker != null) picker.onReceiveValue(null);
-        web.destroy();
+        music.detach(this);
         super.onDestroy();
     }
 }

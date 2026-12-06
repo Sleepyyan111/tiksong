@@ -3,6 +3,7 @@ import { adaptHostedMediaArtwork } from "../lib/media-artwork";
 import { attachMobileActions } from "./hosted-library";
 import { adaptHostedAudio } from "./hosted-audio";
 import { installSharedImports } from "./shared-import";
+import { installBackgroundPlayback } from "./background-playback";
 
 // Installed apps can open an older hosted library. Use its visible mini-player
 // until that deployment supplies artwork tokens through PlayerProvider itself.
@@ -51,6 +52,9 @@ function enhanceHostedPlayer() {
       '.fixed.inset-x-0.z-30:has(button[aria-label="Next"]) img',
     );
     const url = fullCover?.src ?? miniCover?.src;
+    const mini = document.querySelector('.fixed.inset-x-0.z-30:has(button[aria-label="Next"])');
+    const title = mini?.querySelector(".type-song")?.textContent;
+    if (title) window.tikSongMusic?.details(title, mini?.querySelector(".type-meta")?.textContent ?? "", url);
     if (url !== artwork) {
       release?.();
       artwork = url;
@@ -83,6 +87,7 @@ function enhanceHostedPlayer() {
 }
 
 const showShares = installSharedImports();
+installBackgroundPlayback();
 function mountLibrary() {
   // The host sends server-rendered routes. Let React claim the markup before
   // inserting native controls or dispatching input into a controlled form.
