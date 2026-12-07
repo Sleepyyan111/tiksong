@@ -9,7 +9,7 @@ import { applyCoverColor } from "./cover-color";
 import { publishMediaMetadata } from "./media-artwork";
 
 type Repeat = "off" | "all" | "one";
-type PlayerCtx = {
+export type PlayerCtx = {
   queue: Track[];
   current: Track | null;
   playing: boolean;
@@ -32,7 +32,7 @@ type PlayerCtx = {
   cycleRepeat: () => void;
 };
 
-const Ctx = createContext<PlayerCtx | null>(null);
+export const PlayerContext = createContext<PlayerCtx | null>(null);
 const KEY = "tm-player";
 
 export function PlayerProvider({ children, deviceOnly = false }: { children: ReactNode; deviceOnly?: boolean }) {
@@ -375,11 +375,11 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     toggleShuffle: () => setShuffle((s) => !s),
     cycleRepeat: () => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off")),
   };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }
 
 export function usePlayer() {
-  const c = useContext(Ctx);
+  const c = useContext(PlayerContext);
   if (!c) throw new Error("usePlayer outside provider");
   return c;
 }

@@ -13,6 +13,19 @@ export type StoredTrack = {
   tagsRead?: boolean;
 };
 
+// Some WebKit storage backends accept ArrayBuffers but reject Blob values.
+// Both formats use the same keys so existing downloads survive an upgrade.
+type BinaryTrack = Omit<StoredTrack, "audio" | "cover"> & {
+  audio: ArrayBuffer; audioType: string; cover?: ArrayBuffer | undefined; coverType?: string | undefined;
+};
+type DiskTrack = StoredTrack | BinaryTrack;
+function restoreBlobs(record: DiskTrack): StoredTrack {
+  if (!("audioType" in record)) return record;
+  const { audio, audioType, cover, coverType, ...metadata } = record;
+  return { ...metadata, audio: new Blob([audio], {type: audioType}),
+    cover: cover ? new Blob([cover], {type: coverType || "image/jpeg"}) : undefined };
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
@@ -40,12 +53,13 @@ async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectS
   });
 }
 
-export function getAllStored(): Promise<StoredTrack[]> {
-  return withStore<StoredTrack[]>("readonly", (store) => store.getAll());
+export async function getAllStored(): Promise<StoredTrack[]> {
+  return (await withStore<DiskTrack[]>("readonly", store => store.getAll())).map(restoreBlobs);
 }
 
-export function getOfflineTrack(id: string): Promise<StoredTrack | undefined> {
-  return withStore<StoredTrack | undefined>("readonly", (store) => store.get(id));
+export async function getOfflineTrack(id: string): Promise<StoredTrack | undefined> {
+  const record = await withStore<DiskTrack | undefined>("readonly", store => store.get(id));
+  return record && restoreBlobs(record);
 }
 
 /** Fetch with byte progress and cancel support. */
@@ -81,7 +95,14 @@ export async function saveOfflineTrack(track: Track, signal: AbortSignal, onProg
 }
 
 export async function putStored(record: StoredTrack) {
-  await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
+  try {
+    await withStore<IDBValidKey>("readwrite", store => store.put(record));
+  } catch (error) {
+    if (!(error instanceof Error) || !/blob|clone/i.test(error.name+" "+error.message)) throw error;
+    const bytes: BinaryTrack = { ...record, audio: await record.audio.arrayBuffer(), audioType: record.audio.type,
+      cover: await record.cover?.arrayBuffer(), coverType: record.cover?.type };
+    await withStore<IDBValidKey>("readwrite", store => store.put(bytes));
+  }
 }
 
 export function withDeviceTags(record: StoredTrack, tags: Awaited<ReturnType<typeof deviceTags>>): StoredTrack {
@@ -93,15 +114,17 @@ export function withDeviceTags(record: StoredTrack, tags: Awaited<ReturnType<typ
 
 /** Recheck the record inside the write transaction so a concurrent deletion wins. */
 export async function updateStoredTags(original: StoredTrack, tags: NonNullable<Awaited<ReturnType<typeof deviceTags>>>) {
+  const coverBytes = await tags.cover?.arrayBuffer();
   let updated: StoredTrack | undefined;
   await withStore("readwrite", (store) => {
     const request = store.openCursor(original.track.id);
     request.onsuccess = () => {
       const cursor = request.result;
-      const record = cursor?.value as StoredTrack | undefined;
+      const record = cursor?.value as DiskTrack | undefined;
       if (!cursor || !record || record.tagsRead || record.savedAt !== original.savedAt) return;
-      updated = withDeviceTags(record, tags);
-      cursor.update(updated);
+      updated = withDeviceTags(restoreBlobs(record), tags);
+      cursor.update("audioType" in record ? {...record, track:updated.track, tagsRead:true,
+        cover:record.cover ?? coverBytes, coverType:record.coverType ?? tags.cover?.type} : updated);
     };
     return request;
   });

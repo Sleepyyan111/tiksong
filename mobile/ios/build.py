@@ -53,7 +53,7 @@ def main():
         parser.error("--identity and --profile are used together on macOS")
     if bool(args.profile) != bool(args.share_profile):
         parser.error("Provide both app and Share extension profiles for a provisioned build")
-    run("node", ROOT / "mobile/build-ui.mjs")
+    run("node", ROOT / "mobile/build-native.mjs")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         app = work / "Payload/TikSong.app"
@@ -71,16 +71,13 @@ def main():
                           CFBundleVersion=info["CFBundleVersion"], CFBundleShortVersionString=release["version"])
         (extension / "Info.plist").write_bytes(plistlib.dumps(share_info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
-        shutil.copyfile(OUT / "online-theme.js", app / "online-theme.js")
-        shutil.copyfile(OUT / "early-styles.js", app / "early-styles.js")
-        shutil.copyfile(OUT / "login.html", app / "login.html")
         shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
         for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:
             (app / (name + ".png")).write_bytes(icon(size))
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
-            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox"],
-             ["UIKit", "Foundation", "WebKit", "AVFAudio", "CoreGraphics", "SafariServices"], args.profile),
+            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "NativeAudio"],
+             ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "SafariServices"], args.profile),
         ]
         for bundle, executable, sources, libraries, profile_path in targets:
             share = bundle == extension
