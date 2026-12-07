@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>TikSong Prism</title>
+  <defs>
+    <linearGradient id="graphite" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#424449"/><stop offset=".55" stop-color="#28292d"/><stop offset="1" stop-color="#15161a"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1=".5" x2="1" y2="0">
+      <stop stop-color="#a1a4ab"/><stop offset="1" stop-color="#e4e6e9"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#787b82"/><stop offset="1" stop-color="#b5b8bf"/>
+    </linearGradient>
+    <linearGradient id="foot" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#c5c8ce"/><stop offset="1" stop-color="#f6f7f8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" fill="url(#graphite)"/>
+  <path d="M79 57 Q79 48 88 53 L198 117 Q207 122 199 127 L169 144 L79 92 Z" fill="url(#top)"/>
+  <path d="M79 57 L110 75 L110 155 L79 176 Z" fill="url(#side)"/>
+  <path d="M79 176 L169 123 L199 140 Q205 144 197 149 L89 212 Q79 218 79 208 Z" fill="url(#foot)" transform="translate(0 -11)"/>
+</svg>

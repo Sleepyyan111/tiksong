@@ -112,7 +112,7 @@
   [self.chrome addArrangedSubview:self.tabs];
   NSArray *keys = @[ @"library", @"import", @"profile" ],
           *labels = @[ @"Song", @"Import", @"Profile" ],
-          *icons = @[ @"music.note.list", @"link", @"person" ];
+          *icons = @[ @"playlist", @"link-simple", @"user" ];
   for (NSUInteger i = 0; i < keys.count; i++) {
     UIButton *b = [self control:labels[i]
                            icon:icons[i]
@@ -324,7 +324,7 @@
   v.layer.cornerRadius = large ? 3 : 6;
   v.contentMode = UIViewContentModeScaleAspectFill;
   if (!song.length) {
-    v.image = TSIcon(@"music.note", 18);
+    v.image = TSIcon(@"music-note", 18);
     v.contentMode = UIViewContentModeCenter;
     v.tintColor = TSMuted();
     return v;
@@ -333,7 +333,7 @@
   v.accessibilityIdentifier = key;
   v.image = [self.images objectForKey:key];
   if (!v.image) {
-    v.image = [UIImage systemImageNamed:@"music.note"];
+    v.image = TSIcon(@"music-note", 18);
     v.tintColor = TSMuted();
     v.contentMode = UIViewContentModeCenter;
   }
@@ -432,7 +432,7 @@
       [[NSAttributedString alloc] initWithString:placeholder
                                       attributes:@{NSForegroundColorAttributeName : TSMuted()}];
   UIView *inset = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 35, 42)];
-  UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(@"magnifyingglass", 15)];
+  UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(@"magnifying-glass", 15)];
   icon.tintColor = TSMuted();
   icon.frame = CGRectMake(13, 13, 16, 16);
   [inset addSubview:icon];
@@ -485,7 +485,7 @@
   if ([m[@"back"] boolValue]) {
     UIStackView *nav = TSStack(NO, 4);
     UIButton *back = [self control:player ? @"" : (list ? @"Playlists" : @"Back")
-                              icon:player ? @"chevron.down" : @"arrow.left"
+                              icon:player ? @"caret-down" : @"arrow-left"
                              label:@"Back"
                             action:@"back"
                            primary:NO];
@@ -499,7 +499,7 @@
       [nav addArrangedSubview:[self label:@"Now playing" size:13 weight:650 muted:YES]];
       [nav addArrangedSubview:[UIView new]];
       [nav addArrangedSubview:[self control:nil
-                                       icon:@"music.note.list"
+                                       icon:@"playlist"
                                       label:@"Queue"
                                      action:@"queue"
                                     primary:NO]];
@@ -535,7 +535,7 @@
     }
     if (list) {
       UIButton *b = [self control:nil
-                             icon:@"arrow.triangle.2.circlepath"
+                             icon:@"arrows-clockwise"
                             label:@"Refresh playlist"
                            action:@"refresh"
                           primary:NO];
@@ -552,7 +552,7 @@
       UIStackView *line2 = TSStack(NO, 0);
       UIButton *device = [self
           control:@"On this device"
-             icon:[m[@"deviceOnly"] boolValue] ? @"checkmark.circle.fill" : @"square.and.arrow.down"
+             icon:[m[@"deviceOnly"] boolValue] ? @"check-circle" : @"download-simple"
             label:@"Filter to downloaded songs"
            action:@"deviceOnly"
           primary:NO];
@@ -563,14 +563,13 @@
       [line2 addArrangedSubview:device];
       [line2 addArrangedSubview:[UIView new]];
       [self add:line2 gap:14];
-      UIStackView *controls = TSStack(NO, 8);
       UIButton *play = [self pill:@"Play"
-                             icon:@"play.fill"
+                             icon:@"play"
                             label:@"Play playlist"
                            action:@"first"
                           primary:YES],
                *save = [self pill:nil
-                             icon:@"square.and.arrow.down"
+                             icon:@"download-simple"
                             label:@"Download playlist"
                            action:@"downloadList"
                           primary:NO],
@@ -579,11 +578,12 @@
                            label:@"Shuffle playlist"
                           action:@"mix"
                          primary:NO];
+      UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[ play, save, mix ]];
+      controls.spacing = 8;
       TSWidth(save, 44);
       [play.widthAnchor constraintEqualToAnchor:mix.widthAnchor].active = YES;
       play.enabled = mix.enabled = [m[@"canPlay"] boolValue];
       save.enabled = [m[@"canDownload"] boolValue];
-      for (UIView *v in @[ play, save, mix ]) [controls addArrangedSubview:v];
       [self add:controls gap:16];
     }
     [self add:[self searchField:library ? @"Search songs, artists and playlists"
@@ -652,7 +652,7 @@
                          action:@selector(editLink:)
                forControlEvents:UIControlEventEditingChanged];
       [entry addArrangedSubview:self.linkField];
-      UIButton *paste = TSButton(@"Paste", @"doc.on.clipboard", @"Paste link", NO);
+      UIButton *paste = TSButton(@"Paste", @"clipboard-text", @"Paste link", NO);
       TSWidth(paste, 72);
       TSRespond(paste, ^{
         owner.linkField.text = UIPasteboard.generalPasteboard.string;
@@ -689,7 +689,7 @@
   TSRound(avatar, 48);
   if (![p[@"art"] length]) {
     avatar.contentMode = UIViewContentModeCenter;
-    avatar.image = TSIcon(@"person.fill", 40);
+    avatar.image = TSIcon(@"user", 40);
   }
   UIButton *camera = TSButton(nil, @"camera", @"Change profile picture", NO);
   camera.frame = CGRectMake(64, 64, 32, 32);
@@ -1050,7 +1050,7 @@
   TSFill(hit, titles, UIEdgeInsetsZero);
   titles.isAccessibilityElement = NO;
   UIButton *play = [self control:nil
-                            icon:[mini[@"playing"] boolValue] ? @"pause.fill" : @"play.fill"
+                            icon:[mini[@"playing"] boolValue] ? @"pause" : @"play"
                            label:[mini[@"playing"] boolValue] ? @"Pause" : @"Play"
                           action:@"toggle"
                          primary:YES];
@@ -1060,7 +1060,7 @@
   TSHeight(play, 44);
   [line addArrangedSubview:play];
   UIButton *next = [self control:nil
-                            icon:@"forward.end.fill"
+                            icon:@"skip-forward"
                            label:@"Next"
                           action:@"next"
                          primary:NO];
@@ -1133,7 +1133,7 @@
   UIStackView *line = TSStack(NO, 16);
   line.alignment = UIStackViewAlignmentCenter;
   TSFill(line, card, UIEdgeInsetsMake(10, 18, 10, 20));
-  UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(@"books.vertical", 22)];
+  UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(@"books", 22)];
   icon.contentMode = UIViewContentModeCenter;
   icon.tintColor = TSColor(0x181a20);
   icon.backgroundColor = [self accent];
@@ -1146,7 +1146,7 @@
   [titles addArrangedSubview:[self label:r[@"title"] size:22 weight:750 muted:NO]];
   [titles addArrangedSubview:[self label:r[@"sub"] size:13 weight:500 muted:YES]];
   [line addArrangedSubview:titles];
-  UIImageView *arrow = [[UIImageView alloc] initWithImage:TSIcon(@"chevron.right", 13)];
+  UIImageView *arrow = [[UIImageView alloc] initWithImage:TSIcon(@"caret-right", 13)];
   arrow.contentMode = UIViewContentModeCenter;
   arrow.tintColor = TSMuted();
   TSWidth(arrow, 16);
@@ -1193,8 +1193,8 @@
     line.distribution = UIStackViewDistributionEqualSpacing;
     NSArray *icons =
                 @[
-                  @"shuffle", @"backward.end.fill",
-                  [title isEqual:@"Pause"] ? @"pause.fill" : @"play.fill", @"forward.end.fill",
+                  @"shuffle", @"skip-back",
+                  [title isEqual:@"Pause"] ? @"pause" : @"play", @"skip-forward",
                   @"repeat"
                 ],
             *actions = @[ @"shuffle", @"previous", @"toggle", @"next", @"repeat" ];
@@ -1245,7 +1245,7 @@
       [vertical addArrangedSubview:times];
     } else {
       if (volume) {
-        UIImageView *v = [[UIImageView alloc] initWithImage:TSIcon(@"speaker.wave.2", 16)];
+        UIImageView *v = [[UIImageView alloc] initWithImage:TSIcon(@"speaker-high", 16)];
         v.tintColor = TSMuted();
         [line addArrangedSubview:v];
       } else
@@ -1259,7 +1259,7 @@
   if (playlist || track || global || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
-    if (global) v.image = TSIcon(@"music.note", 17);
+    if (global) v.image = TSIcon(@"music-note", 17);
     TSRound(v, playlist ? 14 : 12);
     CGFloat side = playlist ? 56 : 48;
     TSWidth(v, side);
@@ -1292,12 +1292,12 @@
     CGFloat width = compact ? 28 : 34;
     BOOL online = [r[@"online"] boolValue], cached = [r[@"downloaded"] boolValue];
     if (!compact && online)
-      [line addArrangedSubview:[self icon:@"text.badge.plus"
+      [line addArrangedSubview:[self icon:@"list-plus"
                                     label:@"Add to playlist"
                                    action:[@"add:" stringByAppendingString:song]
                                     width:width]];
     UIButton *download =
-        [self icon:cached ? @"checkmark.circle" : @"arrow.down.circle"
+        [self icon:cached ? @"check-circle" : @"arrow-circle-down"
              label:cached ? @"Download options" : @"Download song"
             action:[(cached ? @"song:" : @"download:") stringByAppendingString:song]
              width:width];
@@ -1317,14 +1317,14 @@
       [line addArrangedSubview:trash];
     }
     UIButton *more =
-        [self icon:[r[@"canMove"] boolValue] ? @"circle.grid.2x3.fill" : @"ellipsis"
+        [self icon:[r[@"canMove"] boolValue] ? @"dots-six-vertical" : @"dots-three"
              label:[r[@"canMove"] boolValue] ? @"Song options. Touch and hold row to reorder"
                                              : @"Song options"
             action:r[@"more"]
              width:width];
     [line addArrangedSubview:more];
   } else if (r[@"more"])
-    [line addArrangedSubview:[self icon:@"ellipsis"
+    [line addArrangedSubview:[self icon:@"dots-three"
                                   label:@"Song options"
                                  action:r[@"more"]
                                   width:36]];

@@ -6,35 +6,15 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
-import zlib
 from verify import verify
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(__file__).parent
 OUT = ROOT / "dist/mobile"
-
-
-def icon(size):
-    """Render the Android launcher's five rounded waveform bars into an opaque PNG."""
-    data = bytearray()
-    for row in range(size):
-        data.append(0)
-        y = (row + 0.5) * 108 / size
-        for col in range(size):
-            x = (col + 0.5) * 108 / size
-            d = min(((x - mid) ** 2 + max(low - y, y - high, 0) ** 2) ** 0.5
-                    for mid, low, high in [(24,49,59),(39,36,72),(54,24,84),(69,39,69),(84,48,60)])
-            alpha = max(0, min(1, (4 - d) * size / 108 + 0.5))
-            data.extend(round(bg + (fg - bg) * alpha) for bg, fg in zip((37,30,37), (244,174,152)))
-    def chunk(tag, payload):
-        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(data)) + chunk(b"IEND", b""))
 
 
 def run(*args):
@@ -74,8 +54,11 @@ def main():
         shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
         shutil.copyfile(SRC / "Fonts/Manrope.ttf", app / "Manrope.ttf")
         shutil.copyfile(SRC / "Fonts/OFL.txt", app / "Manrope-License.txt")
-        for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:
-            (app / (name + ".png")).write_bytes(icon(size))
+        icons = SRC / "Icons"
+        for name in ("Icon60@2x", "Icon60@3x", "Icon76", "Icon76@2x", "Icon83.5@2x"):
+            shutil.copyfile(icons / "Home" / (name + ".png"), app / (name + ".png"))
+        shutil.copytree(icons / "Outline", app / "Outline")
+        shutil.copyfile(icons / "Phosphor-LICENSE.txt", app / "Phosphor-LICENSE.txt")
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
             (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "NativeAudio"],

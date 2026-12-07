@@ -35,10 +35,11 @@ UILabel *TSLabel(NSString *text, CGFloat size, NSInteger weight, UIColor *color)
   return label;
 }
 UIImage *TSIcon(NSString *name, CGFloat size) {
-  return [UIImage systemImageNamed:name
-                 withConfiguration:[UIImageSymbolConfiguration
-                                       configurationWithPointSize:size
-                                                           weight:UIImageSymbolWeightMedium]];
+  UIImage *asset = [UIImage imageNamed:[@"Outline/" stringByAppendingString:name]];
+  if (!asset.CGImage || size <= 0) return nil;
+  CGFloat scale = CGImageGetWidth(asset.CGImage) / size;
+  UIImage *icon = [UIImage imageWithCGImage:asset.CGImage scale:scale orientation:UIImageOrientationUp];
+  return [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 UIStackView *TSStack(BOOL vertical, CGFloat spacing) {
   UIStackView *s = [UIStackView new];
