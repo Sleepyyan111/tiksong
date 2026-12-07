@@ -55,7 +55,8 @@ def main():
         shutil.copyfile(out / "online-theme.js", assets / "online-theme.js")
         shutil.copyfile(out / "early-styles.js", assets / "early-styles.js")
         shutil.copyfile(out / "login.html", assets / "login.html")
-        shutil.copyfile(ROOT / "mobile/auth-return.html", assets / "auth-return.html")
+        callback = (ROOT / "mobile/auth-return.html").read_text(encoding="utf-8")
+        (assets / "auth-return.html").write_text(callback.replace("{{APP_NAME}}", "TikSong"), encoding="utf-8")
         run(build / ("aapt2" + EXE), "compile", "--dir", SRC / "res", "-o", work / "res.zip")
         run(build / ("aapt2" + EXE), "link", "-o", work / "base.apk", "-I", jar,
             "--manifest", SRC / "AndroidManifest.xml", "--version-code", release["build"],

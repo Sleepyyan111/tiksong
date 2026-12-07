@@ -56,7 +56,7 @@ function SignIn({ restoring }: { restoring: boolean }) {
     blocked: false,
     search: false,
     preferences: settings,
-    title: "TikSong",
+    title: "Nova",
     subtitle: restoring ? "Opening your account…" : "Sign in to your music.",
     rows: [],
     mini: null,

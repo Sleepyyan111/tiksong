@@ -621,7 +621,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     TSWidth(logo, 76);
     TSHeight(logo, 76);
     [identity addArrangedSubview:logo];
-    [identity addArrangedSubview:[self label:@"TikSong" size:36 weight:750 muted:NO]];
+    [identity addArrangedSubview:[self label:@"Nova" size:36 weight:750 muted:NO]];
     [identity addArrangedSubview:[self label:m[@"subtitle"] size:15 weight:500 muted:YES]];
     [self space:MAX(28, MIN(120, self.table.bounds.size.height * .16)) in:self.head];
     [self add:identity gap:28];
@@ -1177,7 +1177,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   [self render:@{
     @"owner" : @"",
     @"page" : @"signin",
-    @"title" : @"TikSong",
+    @"title" : @"Nova",
     @"subtitle" : @"Opening your account…",
     @"restoring" : @YES,
     @"rows" : @[],

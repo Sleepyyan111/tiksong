@@ -50,7 +50,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         const updated = await updateStoredTags(record, tags).catch(() => undefined);
         if (active && updated) setStored((prev) => prev[record.track.id] ? { ...prev, [record.track.id]: updated } : prev);
       }
-    }).catch(() => { if (active) setStorageError("Couldn’t open the downloads on this device. Reopen TikSong to try again."); })
+    }).catch(() => { if (active) setStorageError("Couldn’t open the downloads on this device. Reopen the app to try again."); })
       .finally(() => { if (active) setLoading(false); });
     const cache = urls.current;
     return () => {

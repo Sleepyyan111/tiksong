@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>TikSong</string>
+  <key>CFBundleDisplayName</key><string>Nova</string>
   <key>CFBundleExecutable</key><string>TikSongShare</string>
-  <key>CFBundleName</key><string>TikSongShare</string>
+  <key>CFBundleName</key><string>Nova Share</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>

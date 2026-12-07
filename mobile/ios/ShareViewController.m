@@ -67,8 +67,8 @@
     NSURL *directory = TikSongShareDirectory();
     NSString *filename = [NSString stringWithFormat:@"%013lld-%@.link", (long long)(NSDate.date.timeIntervalSince1970 * 1000), NSUUID.UUID.UUIDString];
     if (directory && [url writeToURL:[directory URLByAppendingPathComponent:filename] atomically:YES encoding:NSUTF8StringEncoding error:nil])
-        [self finish:@"Link ready in TikSong" detail:@"Open TikSong to preview the sound and add it to Saved."];
-    else [self finish:@"Couldn’t keep this link" detail:@"Open TikSong and paste the link in Import. Your installation needs the TikSong app group for sharing."];
+        [self finish:@"Link ready in Nova" detail:@"Open Nova to preview the sound and add it to Saved."];
+    else [self finish:@"Couldn’t keep this link" detail:@"Open Nova and paste the link in Import. Your installation needs the app group for sharing."];
 }
 - (void)finish:(NSString *)title detail:(NSString *)message {
     self.titleLabel.text = title;

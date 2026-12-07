@@ -18,7 +18,7 @@ export function newerVersion(candidate: string, current = installedVersion) {
 }
 
 export function assetURL(version: string, platform: Platform) {
-  const name = platform === "android" ? "TikSong.apk" : "TikSong-resign.ipa";
+  const name = platform === "android" ? "TikSong.apk" : "Nova-resign.ipa";
   return repository + "/releases/download/v" + version + "/" + name;
 }
 

@@ -257,7 +257,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     if (!blocked && !player.current && player.restoreTrack)
       player.restoreTrack([...songs.values()].filter(playable));
   }, [blocked, player.current, player.restoreTrack, songs, downloads, availableOnline]);
-  const artist = (t: Track) => t.artist || t.creator || "TikSong";
+  const artist = (t: Track) => t.artist || t.creator || "Nova";
   const count = (n: number) => n + (n === 1 ? " track" : " tracks");
   const listRow = (p: Collection): Row => ({
     kind: p.id === "saved" ? "saved" : "playlist",
@@ -434,7 +434,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     if (preview)
       rows.push(
         {
-          ...row(preview.title, "", preview.artist || "TikSong"),
+          ...row(preview.title, "", preview.artist || "Nova"),
           kind: "preview",
           art:
             "preview-" +
@@ -525,7 +525,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     title = "Settings";
     subtitle = "Preferences";
     rows.push(
-      row("TikSong " + installedVersion, ""),
+      row("Nova " + installedVersion, ""),
       row("Refresh library", "refresh"),
       row(
         release.version ? "Install " + release.version : "Check for updates",

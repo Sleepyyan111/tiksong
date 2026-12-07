@@ -161,7 +161,7 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
     const tracks = context.map((t) => ({
       id: t.id,
       title: t.title,
-      artist: t.artist || t.creator || "TikSong",
+      artist: t.artist || t.creator || "Nova",
       duration: t.duration || 0,
       url: t.audioUrl?.startsWith("https://") ? t.audioUrl : "",
       local: dl.isOffline(t.id),

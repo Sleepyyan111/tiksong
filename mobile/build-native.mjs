@@ -19,7 +19,7 @@ const result = await build({
     lib: {
       entry: path.join(root, "src/mobile/native-main.tsx"),
       formats: ["iife"],
-      name: "TikSong",
+      name: "Nova",
     },
   },
 });
@@ -32,7 +32,7 @@ await writeFile(
   `<!doctype html>
 <html lang="en" class="dark" data-device-library data-native-library><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light"><title>TikSong</title>
+<meta name="color-scheme" content="dark light"><title>Nova</title>
 <style>body{background:#121416}</style></head><body><div id="app"></div>
 <script>${javascript.replace(/<\/script/gi, "<\\/script")}</script></body></html>`,
 );

@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark light">
-<title>TikSong sign-in</title>
+<title>{{APP_NAME}} sign-in</title>
 <style>body{font:1rem system-ui;max-width:28rem;margin:18vh auto;padding:0 24px}a{color:inherit;line-height:3}</style>
-<h1>TikSong</h1><p role="status">Finishing sign-in…</p>
-<a href="app.tiksong.player://return" hidden>Return to TikSong</a>
+<h1>{{APP_NAME}}</h1><p role="status">Finishing sign-in…</p>
+<a href="app.tiksong.player://return" hidden>Return to {{APP_NAME}}</a>
 <script>
 (async () => {
   const url = new URL(location.href);
@@ -31,7 +31,7 @@
       location.replace(link.href);
     }
   } catch {
-    status.textContent = "Sign-in didn’t finish. Return to TikSong and try again.";
+    status.textContent = "Sign-in didn’t finish. Return to {{APP_NAME}} and try again.";
     link.hidden = !/Android/i.test(navigator.userAgent);
   }
 })();

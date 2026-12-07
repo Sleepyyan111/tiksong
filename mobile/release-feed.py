@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import shutil
 from urllib.error import HTTPError
 from urllib.request import urlopen
 import zipfile
@@ -29,7 +30,7 @@ def previous_versions():
 
 def main():
     release = json.loads((ROOT / "mobile/version.json").read_text())
-    ipa = OUT / "TikSong-resign.ipa"
+    ipa = OUT / "Nova-resign.ipa"
     with zipfile.ZipFile(ipa) as archive:
         info = plistlib.loads(archive.read("Payload/TikSong.app/Info.plist"))
         icon = archive.read("Payload/TikSong.app/Icon60@3x.png")
@@ -48,15 +49,17 @@ def main():
     if any(v["version"] != version and int(v["buildVersion"]) >= release["build"] for v in old):
         raise ValueError("Increase the build number before preparing a new release")
     app = {
-        "name": "TikSong", "bundleIdentifier": BUNDLE, "developerName": "Sleepyyan111",
+        "name": info["CFBundleDisplayName"], "bundleIdentifier": BUNDLE, "developerName": "Sleepyyan111",
         "localizedDescription": "Save music to your device and listen offline with cover-matched playback controls.",
-        "iconURL": url + "TikSong.png", "category": "entertainment",
+        "iconURL": url + "Nova.png", "category": "entertainment",
         "versions": [entry, *(v for v in old if v["version"] != version)],
         "appPermissions": {"entitlements": ["com.apple.security.application-groups"], "privacy": {}},
     }
-    feed = {"name": "TikSong", "identifier": "app.tiksong.source", "sourceURL": SOURCE,
+    feed = {"name": info["CFBundleDisplayName"], "identifier": "app.tiksong.source", "sourceURL": SOURCE,
             "website": REPO, "apps": [app], "news": []}
-    (OUT / "TikSong.png").write_bytes(icon)
+    # Earlier installs look for this exact asset name before offering the update.
+    shutil.copyfile(ipa, OUT / "TikSong-resign.ipa")
+    (OUT / "Nova.png").write_bytes(icon)
     (OUT / "altstore.json").write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
     print(OUT / "altstore.json")
 

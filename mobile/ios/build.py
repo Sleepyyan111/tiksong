@@ -51,7 +51,8 @@ def main():
                           CFBundleVersion=info["CFBundleVersion"], CFBundleShortVersionString=release["version"])
         (extension / "Info.plist").write_bytes(plistlib.dumps(share_info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
-        shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
+        callback = (ROOT / "mobile/auth-return.html").read_text(encoding="utf-8")
+        (app / "auth-return.html").write_text(callback.replace("{{APP_NAME}}", info["CFBundleDisplayName"]), encoding="utf-8")
         shutil.copyfile(SRC / "Fonts/Manrope.ttf", app / "Manrope.ttf")
         shutil.copyfile(SRC / "Fonts/OFL.txt", app / "Manrope-License.txt")
         icons = SRC / "Icons"
@@ -108,7 +109,7 @@ def main():
                                 "--entitlements-xml-file", ent.name,
                                 *([] if share else ["--exclude", "PlugIns/TikSongShare.appex"]),
                                 str(bundle)], cwd=work, check=True)
-        name = "TikSong.ipa" if args.profile else "TikSong-resign.ipa"
+        name = "Nova.ipa" if args.profile else "Nova-resign.ipa"
         with zipfile.ZipFile(work / name, "w") as archive:
             for entry in app.rglob("*"):
                 if entry.is_file():

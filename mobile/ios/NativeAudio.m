@@ -174,7 +174,7 @@ static double Seconds(CMTime time) {
     return;
   }
   NSMutableDictionary *info = [@{
-    MPMediaItemPropertyTitle : song[@"title"] ?: @"TikSong",
+    MPMediaItemPropertyTitle : song[@"title"] ?: @"Nova",
     MPMediaItemPropertyArtist : song[@"artist"] ?: @"",
     MPMediaItemPropertyPlaybackDuration : @(self.duration),
     MPNowPlayingInfoPropertyElapsedPlaybackTime : @(Seconds(self.player.currentTime)),

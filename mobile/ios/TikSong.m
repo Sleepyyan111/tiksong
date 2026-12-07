@@ -57,7 +57,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
             NSURLComponents *source=[NSURLComponents componentsWithString:@"altstore-classic://source"];
             source.queryItems=@[[NSURLQueryItem queryItemWithName:@"url" value:UpdateSource]];
             [[UIApplication sharedApplication] openURL:source.URL options:@{} completionHandler:^(BOOL opened){
-                if(!opened){UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Add TikSong in AltStore" message:UpdateSource preferredStyle:UIAlertControllerStyleAlert];
+                if(!opened){UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Add Nova in AltStore" message:UpdateSource preferredStyle:UIAlertControllerStyleAlert];
                 [alert addAction:[UIAlertAction actionWithTitle:@"Copy source" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){UIPasteboard.generalPasteboard.string=UpdateSource;}]];
                 [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];[owner presentViewController:alert animated:YES completion:nil];}
             }];
