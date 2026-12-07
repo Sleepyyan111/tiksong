@@ -6,18 +6,15 @@
 #import "Preferences.h"
 #import "PlayerGeometry.h"
 
-static void TSSetCoverOffset(UIView *strip, CGFloat offset) {
-  CGFloat width = strip.bounds.size.width;
-  strip.transform = CGAffineTransformMakeTranslation(offset, 0);
-  for (UIView *cover in strip.subviews) {
-    CGFloat relative = cover.center.x - width * .5 + offset;
-    cover.transform = CGAffineTransformMakeRotation(TSSwipeAngle(relative, width));
+static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angle) {
+  CGAffineTransform translation = CGAffineTransformMakeTranslation(offset, 0);
+  if (mini) {
+    track.transform = CGAffineTransformRotate(translation, angle * .5);
+  } else {
+    track.transform = translation;
+    for (UIView *cover in track.subviews)
+      cover.transform = CGAffineTransformMakeRotation(angle);
   }
-}
-static void TSSetDockOffset(UIView *track, CGFloat offset) {
-  CGFloat width = MAX(1, track.bounds.size.width);
-  track.transform = CGAffineTransformRotate(CGAffineTransformMakeTranslation(offset, 0),
-                                            TSSwipeAngle(offset, width) * .5);
 }
 
 @interface NativeLibrary () <UITableViewDataSource,
@@ -814,8 +811,6 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
       UIImageView *art = [self art:key large:YES];
       TSRound(art, 18);
       art.frame = CGRectMake(n * (w + 18), 0, w, w);
-      if (n && !UIAccessibilityIsReduceMotionEnabled())
-        art.transform = CGAffineTransformMakeRotation(TSSwipeAngle(n * w, w));
       [strip addSubview:art];
     }
     if (player && [m[@"canSkip"] boolValue]) {
@@ -1105,14 +1100,13 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
     [strip.layer removeAllAnimations];
     for (UIView *v in strip.subviews) [v.layer removeAllAnimations];
   }
-  if (pan.state == UIGestureRecognizerStateChanged && !reduced) {
-    CGFloat offset = MAX(-width, MIN(width, x));
-    if (mini)
-      TSSetDockOffset(strip, offset * .53);
-    else
-      TSSetCoverOffset(strip, offset);
+  if (pan.state == UIGestureRecognizerStateChanged) {
+    CGFloat offset = reduced ? 0 : MAX(-width, MIN(width, x)) * (mini ? .53 : 1);
+    TSSetDragPose(strip, mini, offset, TSSwipeAngle(offset, width));
   } else if (pan.state == UIGestureRecognizerStateEnded ||
-             pan.state == UIGestureRecognizerStateCancelled) {
+             pan.state == UIGestureRecognizerStateCancelled ||
+             pan.state == UIGestureRecognizerStateFailed) {
+    TSSetDragPose(strip, mini, strip.transform.tx, 0);
     NSInteger dir =
         pan.state == UIGestureRecognizerStateEnded ? TSSkipDirection(x, speed, width) : 0;
     BOOL skip = dir != 0;
@@ -1129,12 +1123,7 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
                                 UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
                        CGFloat end = skip && !reduced ? -dir * (width + 18) : 0;
-                       if (mini)
-                         TSSetDockOffset(strip, end * .53);
-                       else if (!reduced)
-                         TSSetCoverOffset(strip, end);
-                       else
-                         strip.transform = CGAffineTransformIdentity;
+                       strip.transform = CGAffineTransformMakeTranslation(end * (mini ? .53 : 1), 0);
                      }
                      completion:nil];
     if (skip)
@@ -1145,10 +1134,7 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
                          self.skipDirection = 0;
                          [UIView animateWithDuration:reduced ? 0 : .18
                                           animations:^{
-                                            if (mini)
-                                              TSSetDockOffset(strip, 0);
-                                            else if (!reduced)
-                                              TSSetCoverOffset(strip, 0);
+                                            strip.transform = CGAffineTransformIdentity;
                                           }];
                        }
                      });
@@ -1267,7 +1253,7 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
     self.headerKey = signature;
     [self buildHeader];
     if (songChanged && !UIAccessibilityIsReduceMotionEnabled()) {
-      TSSetCoverOffset(self.coverStrip, self.skipDirection ? entering : 22);
+      self.coverStrip.transform = CGAffineTransformMakeTranslation(self.skipDirection ? entering : 22, 0);
       self.coverStrip.alpha = self.skipDirection ? 1 : .6;
       [UIView animateWithDuration:.22
                             delay:0
@@ -1276,7 +1262,7 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
                           options:UIViewAnimationOptionAllowUserInteraction |
                                   UIViewAnimationOptionBeginFromCurrentState
                        animations:^{
-                         TSSetCoverOffset(self.coverStrip, 0);
+                         self.coverStrip.transform = CGAffineTransformIdentity;
                          self.coverStrip.alpha = 1;
                        }
                        completion:nil];
@@ -1341,7 +1327,8 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
     [self buildDock:mini];
     if (changed && direction && !UIAccessibilityIsReduceMotionEnabled()) {
       [self.dock layoutIfNeeded];
-      TSSetDockOffset(self.dockTrack, direction * MIN(48, self.dockTrack.bounds.size.width * .25));
+      CGFloat entryOffset = direction * MIN(48, self.dockTrack.bounds.size.width * .25);
+      self.dockTrack.transform = CGAffineTransformMakeTranslation(entryOffset, 0);
       self.dockTrack.alpha = .7;
       [UIView animateWithDuration:.24
                             delay:0
@@ -1349,7 +1336,7 @@ static void TSSetDockOffset(UIView *track, CGFloat offset) {
             initialSpringVelocity:0
                           options:UIViewAnimationOptionAllowUserInteraction
                        animations:^{
-                         TSSetDockOffset(self.dockTrack, 0);
+                         self.dockTrack.transform = CGAffineTransformIdentity;
                          self.dockTrack.alpha = 1;
                        }
                        completion:nil];
