@@ -72,12 +72,14 @@ def main():
         (extension / "Info.plist").write_bytes(plistlib.dumps(share_info))
         shutil.copyfile(OUT / "device.html", app / "device.html")
         shutil.copyfile(ROOT / "mobile/auth-return.html", app / "auth-return.html")
+        shutil.copyfile(SRC / "Fonts/Manrope.ttf", app / "Manrope.ttf")
+        shutil.copyfile(SRC / "Fonts/OFL.txt", app / "Manrope-License.txt")
         for name, size in [("Icon60@2x",120),("Icon60@3x",180),("Icon76",76),("Icon76@2x",152),("Icon83.5@2x",167)]:
             (app / (name + ".png")).write_bytes(icon(size))
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
-            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "NativeAudio"],
-             ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "SafariServices"], args.profile),
+            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "NativeAudio"],
+             ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "CoreText", "PhotosUI", "SafariServices"], args.profile),
         ]
         for bundle, executable, sources, libraries, profile_path in targets:
             share = bundle == extension

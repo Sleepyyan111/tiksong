@@ -1,4 +1,4 @@
-import { dominantColor } from "../lib/cover-color";
+import { dominantColor, coverPalette } from "../lib/cover-color";
 
 type Bridge = {
   act: (action: string, value?: string) => void;
@@ -16,8 +16,8 @@ export function send(value: object) {
   host.tsNativeSend?.(json);
   host.webkit?.messageHandlers?.tikSongLibrary?.postMessage(json);
 }
-const pending = new Map<string, Promise<{ image: string; color: string }>>();
-export function artwork(id: string, source: string, large = false) {
+const pending = new Map<string, Promise<{ image: string; color: string; accent: string }>>();
+export function artwork(id: string, source: string, large = false, owner = "") {
   if (!source) return;
   const key = source + (large ? ":hero" : ":thumb");
   let task = pending.get(key);
@@ -46,10 +46,18 @@ export function artwork(id: string, source: string, large = false) {
       const image = canvas.toDataURL("image/jpeg", 0.76).split(",")[1]!;
       ctx.drawImage(canvas, 0, 0, 18, 18);
       const rgb = dominantColor(ctx.getImageData(0, 0, 18, 18).data) ?? [56, 70, 69];
-      return { image, color: "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("") };
+      const channels = coverPalette(rgb).dark.accent.match(/\d+/g)!.map(Number);
+      const accent = "#" + channels.map((n) => n.toString(16).padStart(2, "0")).join("");
+      return {
+        image,
+        accent,
+        color: "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join(""),
+      };
     })();
     if (pending.size >= 90) pending.delete(pending.keys().next().value!);
     pending.set(key, task);
   }
-  void task.then((value) => send({ art: id, large, ...value })).catch(() => pending.delete(key));
+  void task
+    .then((value) => send({ art: id, large, owner, ...value }))
+    .catch(() => pending.delete(key));
 }

@@ -7,6 +7,7 @@ export type Collection = {
   track_ids: string[];
   own: boolean;
   bookmarked?: boolean;
+  isPublic?: boolean;
 };
 export type Catalog = { tracks: Track[]; lists: Collection[]; saved: string[] };
 export const emptyCatalog: Catalog = { tracks: [], lists: [], saved: [] };
@@ -106,6 +107,7 @@ export async function fetchCatalog(owner: string): Promise<Catalog> {
       id: p.id,
       name: p.name,
       own: p.user_id === owner,
+      isPublic: p.is_public,
       bookmarked: marked.has(p.id),
       track_ids: membership.get(p.id) ?? [],
     })),

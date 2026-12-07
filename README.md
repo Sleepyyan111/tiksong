@@ -12,9 +12,9 @@ Music keeps playing when you leave TikSong or lock the screen. A temporary audio
 
 On iPhone, UIKit draws the library, search, playlists and player. AVPlayer plays streams and downloaded files. The app keeps the existing account and download store when installed over the previous version using the same signing identity.
 
-**Library** opens your playlists. **Saved** collects your imported songs. **Search** finds songs by title or artist, along with your playlists and public playlists. After syncing, the same library opens offline. Songs without downloads stay visible in grey, and playlist playback skips them. Open a song's options to download it, or use **Download playlist** to save the playlist.
+**Song** opens your playlists in the 1.11.0 layout. Search at the top finds songs, artists and playlists. Signed-in listeners can also find public TikTok and SoundCloud songs imported by anyone, including songs only in Saved. These results use the public source and omit the saving account and private playlist memberships. Tap a result to add it to your own **Saved** playlist. After syncing, the same library opens offline. Songs without downloads stay visible in grey, and playlist playback skips them. Use the download button beside a song or between **Play** and **Shuffle** to download a playlist.
 
-Share a TikTok link to the TikSong share extension, then open **Import** and select **Save shared sound**. Links stay on the device until imported. **Settings** includes cover-matched colors and the playback fade. Android 1.11.0 remains available as a separate download.
+Share a TikTok link to the TikSong share extension, then open **Import** and select **Save shared sound**. Links stay on the device until imported. **Profile → Settings** includes cover-matched colors and the playback fade. Android 1.11.0 remains available as a separate download.
 
 The iPhone and iPad package is `dist/mobile/TikSong-resign.ipa` (iOS/iPadOS 16.4 or later). It contains an ARM64 device executable. Sign it for your device using your Apple account. On Windows, AltServer supports selecting a local IPA from its **Sideload .ipa** menu while holding Shift. [AltServer setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) · [IPA sideloading](https://faq.altstore.io/release-notes/altserver)
 
