@@ -58,10 +58,10 @@ def main():
         for name in ("Icon60@2x", "Icon60@3x", "Icon76", "Icon76@2x", "Icon83.5@2x"):
             shutil.copyfile(icons / "Home" / (name + ".png"), app / (name + ".png"))
         shutil.copytree(icons / "Outline", app / "Outline")
-        shutil.copyfile(icons / "Phosphor-LICENSE.txt", app / "Phosphor-LICENSE.txt")
+        shutil.copyfile(icons / "Lucide-LICENSE.txt", app / "Lucide-LICENSE.txt")
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
-            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "NativeAudio"],
+            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "Preferences", "NativeAudio"],
              ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "CoreText", "PhotosUI", "SafariServices"], args.profile),
         ]
         for bundle, executable, sources, libraries, profile_path in targets:

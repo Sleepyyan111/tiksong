@@ -7,12 +7,50 @@ UIColor *TSColor(unsigned rgb) {
                           blue:(rgb & 255) / 255.0
                          alpha:1];
 }
-UIColor *TSBackground(void) { return TSColor(0x191a1d); }
-UIColor *TSSurface(void) { return TSColor(0x28292e); }
-UIColor *TSText(void) { return TSColor(0xf3f4f6); }
-UIColor *TSMuted(void) { return TSColor(0xa4a7b0); }
-UIColor *TSPrimary(void) { return TSColor(0xe1e5eb); }
+static NSDictionary *preferences;
+void TSSetPreferences(NSDictionary *value) { preferences = [value copy]; }
+static UIColor *TSPair(unsigned dark, unsigned light) {
+  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    return TSColor(traits.userInterfaceStyle == UIUserInterfaceStyleLight ? light : dark);
+  }];
+}
+UIColor *TSBackground(void) {
+  NSDictionary *colors = @{
+    @"black" : @[ @0, @0xffffff ],
+    @"warm" : @[ @0x221c18, @0xfaf5ef ],
+    @"navy" : @[ @0x121d2b, @0xf0f6fc ],
+    @"forest" : @[ @0x14241a, @0xf2f9f2 ],
+    @"plum" : @[ @0x241925, @0xfaf3fa ]
+  };
+  NSArray *pair = colors[preferences[@"background"] ?: @"default"];
+  return pair ? TSPair([pair[0] unsignedIntValue], [pair[1] unsignedIntValue])
+              : TSPair(0x191a1d, 0xf8f8fa);
+}
+UIColor *TSSurface(void) { return TSPair(0x28292e, 0xe9eaee); }
+UIColor *TSText(void) { return TSPair(0xf3f4f6, 0x18191d); }
+UIColor *TSMuted(void) { return TSPair(0xa4a7b0, 0x60636c); }
+UIColor *TSPrimary(void) { return TSPair(0xe1e5eb, 0xadb8c6); }
+UIColor *TSBorder(void) { return TSPair(0x3a3b40, 0xcacbd0); }
+UIColor *TSChrome(void) { return TSPair(0x101114, 0xf1f1f4); }
+UIColor *TSAccentNamed(NSString *name) {
+  NSDictionary *colors = @{
+    @"coral" : @0xfb5654,
+    @"rose" : @0xf24483,
+    @"amber" : @0xf6a322,
+    @"lime" : @0x9bd348,
+    @"teal" : @0x21baad,
+    @"sky" : @0x20abe5,
+    @"violet" : @0xa580ef,
+    @"mint" : @0x71dba9,
+    @"gold" : @0xecc750,
+    @"mono" : @0xdedede
+  };
+  NSNumber *rgb = colors[name ?: @""];
+  return rgb ? TSColor(rgb.unsignedIntValue) : nil;
+}
 UIFont *TSFont(CGFloat size, NSInteger weight) {
+  NSString *textSize = preferences[@"textSize"];
+  size *= [textSize isEqual:@"l"] ? 1.125 : ([textSize isEqual:@"s"] ? .9375 : 1);
   UIFont *base = [UIFont fontWithName:@"Manrope-ExtraLight" size:size];
   UIFontDescriptor *variable = [base.fontDescriptor fontDescriptorByAddingAttributes:@{
     (__bridge NSString *)kCTFontVariationAttribute : @{@(0x77676874) : @(weight)}
@@ -60,6 +98,10 @@ void TSFill(UIView *child, UIView *parent, UIEdgeInsets inset) {
   ]];
 }
 void TSRound(UIView *v, CGFloat r) {
+  if (r >= 6 && r <= 18) {
+    if ([preferences[@"radius"] isEqual:@"sharp"]) r = 4;
+    if ([preferences[@"radius"] isEqual:@"round"]) r = MIN(r * 1.4, 24);
+  }
   v.layer.cornerRadius = r;
   v.layer.cornerCurve = kCACornerCurveContinuous;
   v.clipsToBounds = YES;
@@ -119,16 +161,18 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
 - (void)drawRect:(CGRect)rect {
   CGContextRef c = UIGraphicsGetCurrentContext();
   CGRect bounds = self.bounds;
-  UIColor *base = TSColor(0x232428);
+  UIColor *base = [TSSurface() resolvedColorWithTraitCollection:self.traitCollection];
   [base setFill];
   UIRectFill(bounds);
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
   CGFloat r = 0, g = 0, b = 0, a = 1;
   [(_accent ?: TSPrimary()) getRed:&r green:&g blue:&b alpha:&a];
+  CGFloat br = 0, bg = 0, bb = 0;
+  [base getRed:&br green:&bg blue:&bb alpha:nil];
   NSArray *colors = @[
-    (id)[UIColor colorWithRed:.137 * .87 + r * .13
-                        green:.141 * .87 + g * .13
-                         blue:.157 * .87 + b * .13
+    (id)[UIColor colorWithRed:br * .84 + r * .16
+                        green:bg * .84 + g * .16
+                         blue:bb * .84 + b * .16
                         alpha:1]
         .CGColor,
     (id)base.CGColor

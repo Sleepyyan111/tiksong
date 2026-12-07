@@ -52,6 +52,10 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     self.library.systemAction=^(NSString *action,NSString *version){
         if([action isEqual:@"ready"])[owner deliverShares];
         if([action isEqual:@"login"])[owner startGoogle];
+        if([action isEqual:@"dashboard"]){
+            NSURL *url=[NSURL URLWithString:@"https://tiksong.lovable.app/admin"];
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+        }
         if([action isEqual:@"update"]){
             NSURLComponents *source=[NSURLComponents componentsWithString:@"altstore-classic://source"];
             source.queryItems=@[[NSURLQueryItem queryItemWithName:@"url" value:UpdateSource]];
@@ -120,7 +124,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     [self.login cancel]; self.login = nil; self.browser = nil;
 }
 - (void)dealloc { [_login cancel]; }
-- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (UIViewController *)childViewControllerForStatusBarStyle { return self.library; }
 - (void)showDownloads {
     [self.webView stopLoading];
     [self.webView loadHTMLString:self.deviceHTML baseURL:[NSURL URLWithString:LibraryOrigin]];

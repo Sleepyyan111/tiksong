@@ -41,7 +41,8 @@ static double Seconds(CMTime time) {
 @property(nonatomic, copy) NSString *owner, *repeatMode, *problem;
 @property(nonatomic, strong) NSCache *covers;
 @property(nonatomic) BOOL wantsPlay, held, online, shuffle, fade;
-@property(nonatomic) double volume, fadeTime;
+@property(nonatomic) double volume, fadeTime, pendingSeconds;
+@property(nonatomic) BOOL resumeEnabled;
 @property(nonatomic) NSInteger reportedSecond;
 @property(nonatomic, strong) NSMutableDictionary *remoteTargets;
 @end
@@ -70,6 +71,8 @@ static double Seconds(CMTime time) {
                                                         NSInteger second = (NSInteger)Seconds(time);
                                                         if (second != s.reportedSecond) {
                                                           s.reportedSecond = second;
+                                                          if (second > 0 && second % 5 == 0)
+                                                            [s savePosition];
                                                           [s report];
                                                         }
                                                       }];
@@ -130,6 +133,17 @@ static double Seconds(CMTime time) {
   [self report];
   [self nowPlaying];
 }
+- (NSString *)resumeKey {
+  return [@"position:" stringByAppendingString:self.owner ?: @""];
+}
+- (void)savePosition {
+  if (!self.resumeEnabled || !self.song || !self.player.currentItem || self.pendingSeconds > 0)
+    return;
+  double time = Seconds(self.player.currentTime);
+  if (self.duration > 0 && time >= self.duration - .4) time = 0;
+  [NSUserDefaults.standardUserDefaults setObject:@{@"id" : self.song[@"id"], @"time" : @(time)}
+                                          forKey:self.resumeKey];
+}
 - (void)report {
   if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
   NSDictionary *song = self.song;
@@ -138,7 +152,7 @@ static double Seconds(CMTime time) {
     @"title" : song[@"title"] ?: @"",
     @"artist" : song[@"artist"] ?: @"",
     @"playing" : @(self.wantsPlay && !self.held),
-    @"time" : @(Seconds(self.player.currentTime)),
+    @"time" : @(self.pendingSeconds > 0 ? self.pendingSeconds : Seconds(self.player.currentTime)),
     @"duration" : @(self.duration),
     @"volume" : @(self.volume),
     @"shuffle" : @(self.shuffle),
@@ -185,6 +199,7 @@ static double Seconds(CMTime time) {
                                           : 1);
 }
 - (void)pause {
+  [self savePosition];
   self.wantsPlay = NO;
   self.held = NO;
   [self.player pause];
@@ -230,6 +245,13 @@ static double Seconds(CMTime time) {
       [self replace:nil];
       [self pause];
     } else {
+      if (self.player.currentItem.status == AVPlayerItemStatusReadyToPlay &&
+          self.pendingSeconds > 0) {
+        double seconds = self.pendingSeconds;
+        self.pendingSeconds = 0;
+        if (self.duration > 0) seconds = MIN(seconds, self.duration);
+        [self.player seekToTime:CMTimeMakeWithSeconds(seconds, 600)];
+      }
       [self applyVolume];
       [self nowPlaying];
       [self report];
@@ -284,6 +306,7 @@ static double Seconds(CMTime time) {
     [self pause];
     return;
   }
+  self.pendingSeconds = 0;
   self.index =
       [choices[self.shuffle ? arc4random_uniform((uint32_t)choices.count) : 0] integerValue];
   self.wantsPlay = YES;
@@ -393,6 +416,8 @@ static double Seconds(CMTime time) {
   self.queue = @[];
   self.index = NSNotFound;
   self.owner = owner;
+  self.pendingSeconds = 0;
+  self.resumeEnabled = NO;
   self.problem = nil;
   for (MediaWrite *w in self.writes.allValues) [self discard:w];
   [self.files removeAllObjects];
@@ -438,6 +463,16 @@ static double Seconds(CMTime time) {
   if (m[@"owner"] && ![self.owner isEqual:m[@"owner"]]) {
     *error = @"Account changed";
     return nil;
+  }
+  if ([op isEqual:@"resumePreference"]) {
+    self.resumeEnabled = [m[@"enabled"] boolValue];
+    if (!self.resumeEnabled) {
+      self.pendingSeconds = 0;
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:self.resumeKey];
+      return @{};
+    }
+    NSDictionary *point = [NSUserDefaults.standardUserDefaults dictionaryForKey:self.resumeKey];
+    return @{@"id" : point[@"id"] ?: @""};
   }
   if ([op isEqual:@"halt"]) {
     self.queue = @[];
@@ -560,7 +595,9 @@ static double Seconds(CMTime time) {
       return @{};
     }
   }
-  if ([op isEqual:@"queue"]) {
+  if ([op isEqual:@"queue"] || [op isEqual:@"restoreQueue"]) {
+    BOOL restore = [op isEqual:@"restoreQueue"];
+    if (restore && (self.queue.count || !self.resumeEnabled)) return @{};
     NSArray *items = m[@"tracks"];
     if (![items isKindOfClass:NSArray.class]) return @{};
     NSInteger index = 0;
@@ -571,10 +608,16 @@ static double Seconds(CMTime time) {
     if (index < (NSInteger)items.count) {
       self.queue = items;
       self.index = index;
-      self.wantsPlay = YES;
+      self.wantsPlay = !restore;
       self.held = NO;
+      self.pendingSeconds = 0;
       [self replace:nil];
-      [self play];
+      if (restore) {
+        NSDictionary *point = [NSUserDefaults.standardUserDefaults dictionaryForKey:self.resumeKey];
+        if ([identifier isEqual:point[@"id"]]) self.pendingSeconds = [point[@"time"] doubleValue];
+        [self startItem];
+      } else
+        [self play];
     }
   } else if ([op isEqual:@"failed"]) {
     if ([self.song[@"id"] isEqual:identifier] && !self.player.currentItem) {

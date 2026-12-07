@@ -12,11 +12,11 @@ export type Resolved = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Runs in the browser so the extraction service rate-limits per user, not per shared server IP.
-export async function resolveTikTok(url: string): Promise<Resolved> {
+export async function resolveTikTok(url: string, quality: "high" | "standard" = "high"): Promise<Resolved> {
   let lastMsg = "Could not read this TikTok link";
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt) await sleep(1200 * attempt);
-    const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`);
+    const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=${quality === "high" ? 1 : 0}`);
     if (!res.ok) { lastMsg = `Extraction service returned ${res.status}`; continue; }
     const json = (await res.json()) as { code: number; msg: string; data?: any };
     if (json.code !== 0 || !json.data) {
@@ -26,7 +26,7 @@ export async function resolveTikTok(url: string): Promise<Resolved> {
     }
     const d = json.data;
     const m = d.music_info ?? {};
-    const audioUrl = m.play || d.music;
+    const audioUrl = quality === "standard" ? d.music || m.play : m.play || d.music;
     if (!audioUrl) throw new Error("This video has no downloadable audio");
     return {
       tiktokId: String(m.id || d.id),

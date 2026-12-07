@@ -2,6 +2,7 @@
 #import <PhotosUI/PhotosUI.h>
 #import "ClassicStyle.h"
 #import "NativeAudio.h"
+#import "Preferences.h"
 
 @interface NativeLibrary () <UITableViewDataSource,
                              UITableViewDelegate,
@@ -9,6 +10,7 @@
                              UITableViewDropDelegate,
                              UITextFieldDelegate,
                              UIGestureRecognizerDelegate,
+                             UIColorPickerViewControllerDelegate,
                              PHPickerViewControllerDelegate>
 @property(nonatomic, strong) NSDictionary *model, *headerKey;
 @property(nonatomic, strong) UITableView *table;
@@ -19,7 +21,9 @@
 @property(nonatomic, strong) UIView *header, *dockSpace, *indicator;
 @property(nonatomic, strong) TSSurfaceView *dock;
 @property(nonatomic, strong) UIProgressView *progress;
-@property(nonatomic, strong) UISlider *seek;
+@property(nonatomic, weak) UISlider *seek, *volumeSlider;
+@property(nonatomic, strong) CAGradientLayer *playerWash;
+@property(nonatomic, copy) NSString *elapsedText, *remainingText;
 @property(nonatomic, strong) NSCache *images, *colors;
 @property(nonatomic, strong) NSMutableSet *loading;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *offsets;
@@ -58,7 +62,31 @@
       [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
   UIColor *color =
       mini && [self.model[@"coverAccent"] boolValue] ? [self.colors objectForKey:mini[@"id"]] : nil;
-  return color ?: TSPrimary();
+  return TSAccentNamed(self.model[@"preferences"][@"accent"]) ?: color ?: TSPrimary();
+}
+- (UIColor *)playerColor {
+  NSString *hex = self.model[@"preferences"][@"playerColor"];
+  unsigned rgb = 0;
+  if ([hex isKindOfClass:NSString.class] && hex.length == 7 &&
+      [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&rgb])
+    return TSColor(rgb);
+  NSDictionary *mini =
+      [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
+  return mini ? [self.colors objectForKey:mini[@"id"]] ?: [self accent] : [self accent];
+}
+- (UIStatusBarStyle)preferredStatusBarStyle {
+  return self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight
+             ? UIStatusBarStyleDarkContent
+             : UIStatusBarStyleLightContent;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  if (self.model &&
+      [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]) {
+    [self tintHeader];
+    [self.dock setNeedsDisplay];
+    [self.parentViewController setNeedsStatusBarAppearanceUpdate];
+  }
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -83,7 +111,12 @@
     [self.content.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
   ]];
   self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-  self.table.backgroundColor = TSBackground();
+  self.table.backgroundColor = UIColor.clearColor;
+  UIView *wash = [UIView new];
+  wash.userInteractionEnabled = NO;
+  self.playerWash = [CAGradientLayer layer];
+  [wash.layer addSublayer:self.playerWash];
+  self.table.backgroundView = wash;
   self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
   self.table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
   self.table.dataSource = self;
@@ -159,6 +192,7 @@
     self.lastWidth = w;
     [self sizeHeader];
   }
+  self.playerWash.frame = self.table.backgroundView.bounds;
   [self positionTab:NO];
 }
 - (void)positionTab:(BOOL)animated {
@@ -192,7 +226,11 @@
   self.table.tableHeaderView = self.header;
 }
 - (void)queryChanged:(UITextField *)field {
-  [self act:[self.model[@"page"] hasPrefix:@"list:"] ? @"listQuery" : @"query" value:field.text];
+  NSString *page = self.model[@"page"];
+  [self act:[page hasPrefix:@"list:"]  ? @"listQuery"
+            : [page isEqual:@"people"] ? @"peopleQuery"
+                                       : @"query"
+      value:field.text];
 }
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
   [field resignFirstResponder];
@@ -221,8 +259,8 @@
     self.position = [m[@"progress"] floatValue];
     if (!self.seek.tracking) self.seek.value = self.position;
     self.progress.progress = self.position;
-    self.elapsed.text = m[@"elapsed"];
-    self.remaining.text = m[@"remaining"];
+    self.elapsed.text = self.elapsedText = m[@"elapsed"];
+    self.remaining.text = self.remainingText = m[@"remaining"];
     return;
   }
   if ([m[@"system"] isEqual:@"credentials"]) {
@@ -379,7 +417,22 @@
 
 - (void)tintHeader {
   UIColor *color = [self accent];
-  self.dock.accent = color;
+  UIColor *wash = [self playerColor];
+  self.dock.accent = wash;
+  self.playerWash.hidden = ![self.model[@"page"] isEqual:@"player"];
+  CGFloat amount =
+      [self.model[@"preferences"][@"playerColor"] isKindOfClass:NSString.class] ? .32 : .15;
+  self.playerWash.colors = @[
+    (id)[wash colorWithAlphaComponent:amount].CGColor, (id)[wash colorWithAlphaComponent:0].CGColor
+  ];
+  self.playerWash.endPoint = CGPointMake(.5, .82);
+  self.volumeSlider.minimumTrackTintColor = color;
+  for (UIButton *tab in self.tabs.arrangedSubviews) {
+    UIButtonConfiguration *c = tab.configuration;
+    c.baseForegroundColor =
+        [tab.accessibilityIdentifier isEqual:self.model[@"tab"]] ? color : TSMuted();
+    tab.configuration = c;
+  }
   self.indicator.backgroundColor = color;
   self.progress.progressTintColor = color;
   self.seek.minimumTrackTintColor = color;
@@ -474,7 +527,9 @@
 - (void)buildHeader {
   self.header = [UIView new];
   self.head = TSStack(YES, 0);
-  TSFill(self.head, self.header, UIEdgeInsetsMake(0, 20, 0, 20));
+  BOOL fullPlayer = [self.model[@"page"] isEqual:@"player"];
+  TSFill(self.head, self.header,
+         UIEdgeInsetsMake(0, fullPlayer ? 28 : 20, 0, fullPlayer ? 28 : 20));
   NSDictionary *m = self.model;
   NSString *page = m[@"page"], *title = m[@"title"];
   BOOL list = [page hasPrefix:@"list:"], player = [page isEqual:@"player"],
@@ -496,7 +551,9 @@
     [nav addArrangedSubview:back];
     [nav addArrangedSubview:[UIView new]];
     if (player) {
-      [nav addArrangedSubview:[self label:@"Now playing" size:13 weight:650 muted:YES]];
+      UILabel *caption = [self label:@"PLAYING FROM SONG" size:11 weight:650 muted:YES];
+      caption.textAlignment = NSTextAlignmentCenter;
+      [nav addArrangedSubview:caption];
       [nav addArrangedSubview:[UIView new]];
       [nav addArrangedSubview:[self control:nil
                                        icon:@"playlist"
@@ -504,10 +561,53 @@
                                      action:@"queue"
                                     primary:NO]];
     }
-    [self add:nav gap:player ? 10 : 17];
+    if (player) {
+      UIButton *queue = (UIButton *)nav.arrangedSubviews.lastObject;
+      for (UIButton *button in @[ back, queue ]) {
+        TSWidth(button, 44);
+        UIButtonConfiguration *c = button.configuration;
+        c.image = TSIcon(button == back ? @"caret-down" : @"playlist", 24);
+        c.baseForegroundColor = TSText();
+        button.configuration = c;
+      }
+      [nav.arrangedSubviews[1].widthAnchor
+          constraintEqualToAnchor:nav.arrangedSubviews[3].widthAnchor]
+          .active = YES;
+    }
+    [self add:nav gap:player ? MAX(16, MIN(42, self.table.bounds.size.height * .045)) : 17];
   }
   if ([m[@"profile"] isKindOfClass:NSDictionary.class]) {
     [self buildProfile:m[@"profile"]];
+    [self add:TSMenu(m[@"rows"],
+                     ^(NSString *action, NSString *unused) {
+                       [owner act:action value:nil];
+                     })
+          gap:0];
+    [self sizeHeader];
+    return;
+  }
+  if ([page isEqual:@"settings"] && ![m[@"blocked"] boolValue]) {
+    [self add:[self label:@"PREFERENCES" size:11 weight:700 muted:YES] gap:4];
+    [self add:[self label:@"Settings" size:34 weight:750 muted:NO] gap:20];
+    [self add:TSPreferences(m, [self accent], self.table.bounds.size.width - 40,
+                            ^(NSString *key, NSString *value) {
+                              if ([key isEqual:@"picker"]) {
+                                UIColorPickerViewController *picker =
+                                    [UIColorPickerViewController new];
+                                picker.supportsAlpha = NO;
+                                picker.selectedColor = [owner playerColor];
+                                picker.delegate = owner;
+                                [owner presentViewController:picker animated:YES completion:nil];
+                              } else if ([key isEqual:@"logout"])
+                                [owner act:@"logout" value:nil];
+                              else if ([key isEqual:@"seconds"])
+                                [owner act:@"fadeTime"
+                                     value:[@(value.doubleValue / 12.0) stringValue]];
+                              else
+                                [owner act:[@"pref:" stringByAppendingString:key] value:value];
+                            })
+          gap:0];
+    [self space:16 in:self.head];
     [self sizeHeader];
     return;
   }
@@ -624,13 +724,46 @@
       pan.delegate = self;
       [frame addGestureRecognizer:pan];
     }
-    [self add:frame gap:22];
+    [self add:frame gap:player ? MAX(24, MIN(52, self.table.bounds.size.height * .06)) : 22];
     UILabel *name = [self label:title size:24 weight:750 muted:NO];
     name.numberOfLines = 2;
-    [self add:name gap:4];
-    [self add:[self label:m[@"subtitle"] size:15 weight:500 muted:YES] gap:0];
+    UIStackView *details = TSStack(YES, 4);
+    [details addArrangedSubview:name];
+    [details addArrangedSubview:[self label:m[@"subtitle"] size:15 weight:500 muted:YES]];
+    UIStackView *trackLine = TSStack(NO, 8);
+    trackLine.alignment = UIStackViewAlignmentCenter;
+    [trackLine addArrangedSubview:details];
+    if (player && first.length &&
+        ([m[@"currentDownloaded"] boolValue] || [m[@"currentDownloadable"] boolValue])) {
+      BOOL saved = [m[@"currentDownloaded"] boolValue];
+      UIButton *download =
+          [self control:nil
+                   icon:saved ? @"check-circle" : @"arrow-circle-down"
+                  label:saved ? @"Download options" : @"Download song"
+                 action:[(saved ? @"song:" : @"download:") stringByAppendingString:first]
+                primary:NO];
+      UIButtonConfiguration *c = download.configuration;
+      c.image = TSIcon(saved ? @"check-circle" : @"arrow-circle-down", 21);
+      c.baseForegroundColor = [self accent];
+      download.configuration = c;
+      TSWidth(download, 44);
+      TSHeight(download, 44);
+      [trackLine addArrangedSubview:download];
+    }
+    [self add:trackLine gap:0];
     [self space:16 in:self.head];
   } else {
+    if ([page hasPrefix:@"person:"]) {
+      UIStackView *avatarLine = TSStack(YES, 0);
+      avatarLine.alignment = UIStackViewAlignmentLeading;
+      UIImageView *avatar = [self art:m[@"personArt"] large:YES];
+      TSWidth(avatar, 78);
+      TSHeight(avatar, 78);
+      TSRound(avatar, 39);
+      if (![m[@"personArt"] length]) avatar.image = TSIcon(@"user", 35);
+      [avatarLine addArrangedSubview:avatar];
+      [self add:avatarLine gap:12];
+    }
     [self add:[self label:title size:33 weight:750 muted:NO] gap:6];
     if ([m[@"subtitle"] length]) {
       UILabel *sub = [self label:m[@"subtitle"] size:13 weight:500 muted:YES];
@@ -672,7 +805,9 @@
       [self space:14 in:self.head];
     }
     if ([m[@"search"] boolValue])
-      [self add:[self searchField:@"Search songs, artists and playlists"] gap:0];
+      [self add:[self searchField:[page isEqual:@"people"] ? @"Search name or @username"
+                                                           : @"Search songs, artists and playlists"]
+            gap:0];
   }
   [self sizeHeader];
 }
@@ -775,6 +910,7 @@
   UIButton *save = TSButton(@"Save", nil, @"Save profile", YES);
   TSHeight(save, 44);
   TSRound(save, 16);
+  save.tag = 710;
   save.enabled = online;
   TSRespond(save, ^{
     [owner.view endEditing:YES];
@@ -790,6 +926,13 @@
   });
   [self add:save gap:0];
   [self space:16 in:self.head];
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+  CGFloat r = 0, g = 0, b = 0, a = 1;
+  if ([picker.selectedColor getRed:&r green:&g blue:&b alpha:&a])
+    [self act:@"pref:playerColor"
+        value:[NSString stringWithFormat:@"#%02x%02x%02x", (int)lround(r * 255),
+                                         (int)lround(g * 255), (int)lround(b * 255)]];
 }
 - (void)pickPhoto {
   self.photoOwner = self.model[@"owner"];
@@ -890,6 +1033,17 @@
   [self loadViewIfNeeded];
   NSDictionary *previous = self.model;
   self.model = model;
+  BOOL styled = ![model[@"preferences"] isEqual:previous[@"preferences"]];
+  if (styled) {
+    TSSetPreferences(model[@"preferences"]);
+    NSString *theme = model[@"preferences"][@"theme"];
+    self.overrideUserInterfaceStyle = [theme isEqual:@"system"]  ? UIUserInterfaceStyleUnspecified
+                                      : [theme isEqual:@"light"] ? UIUserInterfaceStyleLight
+                                                                 : UIUserInterfaceStyleDark;
+    self.view.backgroundColor = TSBackground();
+    self.chrome.backgroundColor = TSChrome();
+    [self.parentViewController setNeedsStatusBarAppearanceUpdate];
+  }
   NSString *owner = model[@"owner"];
   if (![owner isEqual:previous[@"owner"]]) {
     [self.images removeAllObjects];
@@ -920,7 +1074,8 @@
   self.chrome.hidden = full;
   NSArray *keys = @[
     @"page", @"title", @"subtitle", @"heroes", @"owner", @"blocked", @"profile", @"online",
-    @"deviceOnly", @"canPlay", @"canDownload", @"importForm"
+    @"deviceOnly", @"canPlay", @"canDownload", @"importForm", @"preferences", @"email",
+    @"personArt", @"currentDownloaded", @"currentDownloadable"
   ];
   NSMutableDictionary *signature = [NSMutableDictionary new];
   for (NSString *k in keys) signature[k] = model[k];
@@ -961,9 +1116,11 @@
   } else if (!self.search.isFirstResponder && [model[@"search"] boolValue] &&
              ![self.search.text isEqual:model[@"query"]])
     self.search.text = model[@"query"];
-  if (moved || ![previous[@"rows"] isEqual:model[@"rows"]]) {
+  BOOL rowsChanged = ![previous[@"rows"] isEqual:model[@"rows"]];
+  BOOL playerModes = full && (![previous[@"shuffle"] isEqual:model[@"shuffle"]] ||
+                              ![previous[@"repeat"] isEqual:model[@"repeat"]]);
+  if (moved || styled || playerModes || (rowsChanged && !self.volumeSlider.tracking))
     [self.table reloadData];
-  }
   if (moved) {
     [self.table layoutIfNeeded];
     CGFloat max = MAX(0, self.table.contentSize.height - self.table.bounds.size.height +
@@ -1002,7 +1159,8 @@
   self.dockSpace.hidden = !mini || full;
   self.table.contentInset = UIEdgeInsetsMake(0, 0, self.dockSpace.hidden ? 12 : 82, 0);
   self.table.verticalScrollIndicatorInsets = self.table.contentInset;
-  if (mini && !full && (moved || ![previous[@"mini"] isEqual:mini])) [self buildDock:mini];
+  if (mini && !full && (moved || styled || ![previous[@"mini"] isEqual:mini]))
+    [self buildDock:mini];
   for (UIButton *button in self.tabs.arrangedSubviews) {
     BOOL active =
         [button.accessibilityIdentifier isEqual:model[@"tab"]] ||
@@ -1054,6 +1212,9 @@
                            label:[mini[@"playing"] boolValue] ? @"Pause" : @"Play"
                           action:@"toggle"
                          primary:YES];
+  UIButtonConfiguration *playConfig = play.configuration;
+  playConfig.image = TSIcon([mini[@"playing"] boolValue] ? @"pause" : @"play", 22);
+  play.configuration = playConfig;
   play.tag = 710;
   TSRound(play, 22);
   TSWidth(play, 44);
@@ -1064,6 +1225,9 @@
                            label:@"Next"
                           action:@"next"
                          primary:NO];
+  UIButtonConfiguration *nextConfig = next.configuration;
+  nextConfig.image = TSIcon(@"skip-forward", 21);
+  next.configuration = nextConfig;
   TSWidth(next, 44);
   TSHeight(next, 44);
   [line addArrangedSubview:next];
@@ -1083,6 +1247,7 @@
   [self act:@"player" value:nil];
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+  if ([self.model[@"profile"] isKindOfClass:NSDictionary.class]) return 0;
   return [self.model[@"rows"] count];
 }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)index {
@@ -1159,7 +1324,8 @@
                               ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                                         reuseIdentifier:@"classic"];
   for (UIView *v in cell.contentView.subviews) [v removeFromSuperview];
-  cell.backgroundColor = TSBackground();
+  cell.backgroundColor =
+      [self.model[@"page"] isEqual:@"player"] ? UIColor.clearColor : TSBackground();
   cell.selectionStyle =
       action.length ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
   UIView *selected = [UIView new];
@@ -1193,9 +1359,9 @@
     line.distribution = UIStackViewDistributionEqualSpacing;
     NSArray *icons =
                 @[
-                  @"shuffle", @"skip-back",
-                  [title isEqual:@"Pause"] ? @"pause" : @"play", @"skip-forward",
-                  @"repeat"
+                  @"shuffle", @"skip-back", [title isEqual:@"Pause"] ? @"pause" : @"play",
+                  @"skip-forward",
+                  [self.model[@"repeat"] isEqual:@"one"] ? @"repeat-one" : @"repeat"
                 ],
             *actions = @[ @"shuffle", @"previous", @"toggle", @"next", @"repeat" ];
     for (int i = 0; i < 5; i++) {
@@ -1204,6 +1370,9 @@
                             label:i == 2 ? title : actions[i]
                            action:actions[i]
                           primary:i == 2];
+      UIButtonConfiguration *config = b.configuration;
+      config.image = TSIcon(icons[i], (i == 0 || i == 4) ? 21 : 35);
+      b.configuration = config;
       TSHeight(b, i == 2 ? 64 : 44);
       TSWidth(b, i == 2 ? 64 : 44);
       if (i == 2) {
@@ -1237,14 +1406,15 @@
       [vertical addArrangedSubview:slider];
       self.seek = slider;
       UIStackView *times = TSStack(NO, 0);
-      self.elapsed = [self label:@"0:00" size:11 weight:600 muted:YES];
-      self.remaining = [self label:r[@"sub"] size:11 weight:600 muted:YES];
+      self.elapsed = [self label:self.elapsedText ?: @"0:00" size:12 weight:600 muted:YES];
+      self.remaining = [self label:self.remainingText ?: r[@"sub"] size:12 weight:600 muted:YES];
       [times addArrangedSubview:self.elapsed];
       [times addArrangedSubview:[UIView new]];
       [times addArrangedSubview:self.remaining];
       [vertical addArrangedSubview:times];
     } else {
       if (volume) {
+        self.volumeSlider = slider;
         UIImageView *v = [[UIImageView alloc] initWithImage:TSIcon(@"speaker-high", 16)];
         v.tintColor = TSMuted();
         [line addArrangedSubview:v];
@@ -1256,11 +1426,23 @@
   }
   BOOL playlist = [kind isEqual:@"playlist"], track = [kind isEqual:@"track"],
        global = [kind isEqual:@"globalSong"];
-  if (playlist || track || global || [kind isEqual:@"preview"]) {
+  if ([kind isEqual:@"follow"]) {
+    UIButton *follow = [self pill:title
+                             icon:[action isEqual:@"follow"] ? @"follow" : @"following"
+                            label:[action isEqual:@"follow"] ? @"Follow" : @"Unfollow"
+                           action:action
+                          primary:[action isEqual:@"follow"]];
+    follow.enabled = ![r[@"disabled"] boolValue];
+    [line addArrangedSubview:follow];
+    return cell;
+  }
+  BOOL person = [kind isEqual:@"person"];
+  if (person || playlist || track || global || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
     if (global) v.image = TSIcon(@"music-note", 17);
-    TSRound(v, playlist ? 14 : 12);
+    if (person && ![r[@"art"] length]) v.image = TSIcon(@"user", 22);
+    TSRound(v, person ? 24 : playlist ? 14 : 12);
     CGFloat side = playlist ? 56 : 48;
     TSWidth(v, side);
     TSHeight(v, side);

@@ -1,6 +1,10 @@
 #import <UIKit/UIKit.h>
 
 UIColor *TSColor(unsigned rgb);
+void TSSetPreferences(NSDictionary *preferences);
+UIColor *TSAccentNamed(NSString *name);
+UIColor *TSBorder(void);
+UIColor *TSChrome(void);
 UIColor *TSBackground(void);
 UIColor *TSSurface(void);
 UIColor *TSText(void);

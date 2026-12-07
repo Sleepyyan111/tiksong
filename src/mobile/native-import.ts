@@ -44,14 +44,14 @@ export async function previewLink(input: string): Promise<ImportPreview> {
   if (tt) return resolveTikTok(tt);
   throw new Error("Enter a TikTok or SoundCloud link.");
 }
-export async function importLink(input: string) {
+export async function importLink(input: string, quality: "high" | "standard" = "high") {
   const sc = extractSoundCloudUrl(input),
     tt = extractTikTokUrl(input);
   if (!sc && !tt) throw new Error("Enter a TikTok or SoundCloud link.");
   const result = await hosted<{ id: string; duplicate: boolean }>(
     sc ? "soundcloud" : "tiktok",
     sc ? "importSoundCloud" : "importTikTok",
-    sc ? { url: sc } : await resolveTikTok(tt!),
+    sc ? { url: sc } : await resolveTikTok(tt!, quality),
   );
   if (!result.id) throw new Error("The import did not finish. Try again.");
   return result.duplicate ? "Already in Saved" : "Added to Saved";

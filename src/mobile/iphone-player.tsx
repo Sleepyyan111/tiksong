@@ -17,7 +17,7 @@ type State = {
   shuffle: boolean;
   repeat: "one" | "all" | "off";
 };
-type Reply = { ready?: boolean; token?: string };
+type Reply = { ready?: boolean; token?: string; id?: string };
 type AudioWindow = Window & {
   webkit?: {
     messageHandlers?: { tikSongAudio?: { postMessage: (command: object) => Promise<Reply> } };
@@ -86,6 +86,8 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
     [error, setError] = useState(""),
     [queue, setQueue] = useState<Track[]>([]);
   const [open, setOpen] = useState(false);
+  const [lastId, setLastId] = useState("");
+  const started = useRef(false);
   const scope = useRef(false),
     transfers = useRef(new Map<string, Promise<void>>());
   function command(op: string, data: object = {}) {
@@ -109,6 +111,17 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
       delete phone.tsAudioState;
     };
   }, [owner]);
+  useEffect(() => {
+    let live = true;
+    void sendAudio("resumePreference", { owner, enabled: settings.resumePosition })
+      .then((result) => {
+        if (live) setLastId(result.id || "");
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [owner, settings.resumePosition]);
   useEffect(() => {
     command("fade", { enabled: settings.crossfade, seconds: settings.crossfadeSeconds });
   }, [owner, settings.crossfade, settings.crossfadeSeconds]);
@@ -140,8 +153,9 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
       active = false;
     };
   }, [dl.offline, owner]);
-  const playTrack = (id: string, context: Track[] = queue) => {
+  const loadTrack = (id: string, context: Track[] = queue, restore = false) => {
     if (!context.some((t) => t.id === id)) return;
+    started.current = true;
     setError("");
     setQueue(context);
     const tracks = context.map((t) => ({
@@ -152,7 +166,7 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
       url: t.audioUrl?.startsWith("https://") ? t.audioUrl : "",
       local: dl.isOffline(t.id),
     }));
-    command("queue", { id, tracks });
+    command(restore ? "restoreQueue" : "queue", { id, tracks });
     const ordered = [id, ...tracks.filter((t) => t.id !== id && t.local).map((t) => t.id)];
     void (async () => {
       for (const key of ordered) {
@@ -187,7 +201,17 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
     current,
     nowPlayingOpen: open,
     setNowPlayingOpen: setOpen,
-    playTrack,
+    playTrack: loadTrack,
+    restoreTrack: (tracks) => {
+      if (
+        !started.current &&
+        settings.resumePosition &&
+        lastId &&
+        !state.id &&
+        tracks.some((t) => t.id === lastId)
+      )
+        loadTrack(lastId, tracks, true);
+    },
     toggle: () => command("toggle"),
     next: () => command("next"),
     prev: () => command("previous"),

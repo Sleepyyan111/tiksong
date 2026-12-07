@@ -22,6 +22,7 @@ export type PlayerCtx = {
   nowPlayingOpen: boolean;
   setNowPlayingOpen: (v: boolean) => void;
   playTrack: (id: string, context?: Track[]) => void;
+  restoreTrack?: (tracks: Track[]) => void;
   toggle: () => void;
   next: () => void;
   skipTrack: (direction: 1 | -1) => void;

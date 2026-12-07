@@ -3,7 +3,9 @@ import { supabase } from "../integrations/supabase/client";
 import { IPhonePlayerProvider, clearIPhoneQueue, usesIPhonePlayer } from "./iphone-player";
 import { usePlayer } from "../lib/player";
 import { useDownloads } from "../lib/downloads";
-import { useSettings } from "../lib/settings";
+import { ACCENTS, BACKGROUNDS, RADII, TEXT_SIZES, useSettings } from "../lib/settings";
+import { usePeople } from "./native-people";
+import { avatarSrc, type PublicProfile } from "../lib/library";
 import {
   addToPlaylist,
   createPlaylist,
@@ -20,7 +22,7 @@ import {
   readCatalog,
   type Collection,
 } from "./native-catalog";
-import { artwork, host, send } from "./native-bridge";
+import { artwork, letterArtwork, host, send } from "./native-bridge";
 import { cachedProfile, fetchProfile, saveProfile, savePhoto } from "./native-profile";
 import { useImportSearch } from "./use-import-search";
 import { importLink, previewLink, type ImportPreview } from "./native-import";
@@ -94,6 +96,19 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
   const [profile, setProfile] = useState(() => cachedProfile(owner));
   const [listFilter, setListFilter] = useState("");
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [selectedPerson, setSelectedPerson] = useState<PublicProfile | null>(null);
+  const [email, setEmail] = useState("");
+  const [removed, setRemoved] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (live) setEmail(data.session?.user.email || "");
+    });
+    return () => {
+      live = false;
+    };
+  }, [owner]);
   const [deviceOnly, setDeviceOnly] = useState(false);
   const [preview, setPreview] = useState<(ImportPreview & { url: string }) | null>(null);
   const [picked, setPicked] = useState<{
@@ -177,6 +192,43 @@ function LibraryScreens({ owner }: { owner: string }) {
     };
   }, [owner, network, epoch]);
   const availableOnline = network && connected;
+  const socialScreen = ["people", "person", "library", "search"].includes(view ?? "");
+  const peopleTerm = view === "people" ? peopleQuery : query;
+  const people = usePeople(
+    owner,
+    availableOnline && !blocked,
+    socialScreen && (view === "people" || view === "person" || !!query.trim()),
+    peopleTerm,
+    view !== "person",
+  );
+  useEffect(() => {
+    if (view !== "history" || !availableOnline || !owner || blocked) return;
+    let live = true;
+    void supabase
+      .from("tracks")
+      .select("id,title")
+      .eq("user_id", owner)
+      .eq("removed", true)
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (live) {
+          if (error) setMessage(error.message);
+          else setRemoved(data || []);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [view, availableOnline, owner, blocked, epoch]);
+  const personRow = (p: PublicProfile): Row => ({
+    ...row(
+      p.display_name || p.username || "Listener",
+      "person:" + p.id,
+      p.username ? "@" + p.username : "",
+    ),
+    kind: "person",
+    art: p.avatar_url ? "person-" + p.id : "",
+  });
   const global = useImportSearch(
     (view === "library" || view === "search") && !blocked ? query : "",
     availableOnline && !!owner,
@@ -208,6 +260,10 @@ function LibraryScreens({ owner }: { owner: string }) {
   const list = lists.find((l) => l.id === arg),
     song = songs.get(arg);
   const playable = (t: Track) => downloads.has(t.id) || Boolean(availableOnline && t.audioUrl);
+  useEffect(() => {
+    if (!blocked && !player.current && player.restoreTrack)
+      player.restoreTrack([...songs.values()].filter(playable));
+  }, [blocked, player.current, player.restoreTrack, songs, downloads, availableOnline]);
   const artist = (t: Track) => t.artist || t.creator || "TikSong";
   const count = (n: number) => n + (n === 1 ? " track" : " tracks");
   const listRow = (p: Collection): Row => ({
@@ -306,7 +362,12 @@ function LibraryScreens({ owner }: { owner: string }) {
     if (global.loading) rows.push({ kind: "hint", title: "Searching public sounds…", action: "" });
     if (global.failed) rows.push(row("Retry public sound search", "catalogRetry"));
     if (global.next !== null) rows.push(row("More imported sounds", "catalogMore"));
-    if (!rows.length) rows.push(row("No matches", "", "Try another title or artist."));
+    if (people.result?.people.length)
+      rows.push(
+        { kind: "section", title: "People", action: "" },
+        ...people.result.people.map(personRow),
+      );
+    if (!rows.length) rows.push(row("No matches", "", "Try another name, title or artist."));
   } else if (view === "list" && list) {
     title = list.name;
     subtitle =
@@ -410,19 +471,82 @@ function LibraryScreens({ owner }: { owner: string }) {
         row("Sign in with email", "email"),
         row("Create account", "signup"),
       );
+    if (owner) {
+      if (["owner", "admin"].includes(profile.role || ""))
+        rows.push({
+          ...row(profile.role === "owner" ? "Owner Dashboard" : "Admin Dashboard", "dashboard"),
+          disabled: !availableOnline,
+        });
+      rows.push(row("Find people", "people"), row("History", "history"));
+    }
     rows.push(row("Settings", "settings"));
+  } else if (view === "people") {
+    title = "Find people";
+    if (peopleQuery.trim()) {
+      const results = availableOnline
+        ? (people.result?.people ?? [])
+        : people.saved.filter((p) =>
+            matches([p.display_name, p.username].join(" "), peopleQuery.replace(/^@/, "")),
+          );
+      rows.push(...results.map(personRow));
+      if (people.result?.failed) rows.push(row("Retry search", "peopleRetry"));
+      else if (!results.length)
+        rows.push({
+          kind: "hint",
+          title: availableOnline && !people.result ? "Searching…" : "No people found",
+          action: "",
+        });
+    } else {
+      rows.push(
+        { kind: "section", title: "Following", action: "" },
+        ...people.saved.map(personRow),
+      );
+      if (!people.saved.length)
+        rows.push({
+          kind: "hint",
+          title:
+            availableOnline && people.status === "loading"
+              ? "Loading…"
+              : "People you follow appear here.",
+          action: "",
+        });
+    }
+    if (people.status === "failed") rows.push(row("Retry following list", "peopleRetry"));
+  } else if (view === "person" && selectedPerson) {
+    title = selectedPerson.display_name || selectedPerson.username || "Listener";
+    subtitle = [selectedPerson.username ? "@" + selectedPerson.username : "", selectedPerson.bio]
+      .filter(Boolean)
+      .join("\n");
+    const isFollowing = people.saved.some((p) => p.id === selectedPerson.id);
+    rows.push({
+      ...row(isFollowing ? "Following" : "Follow", isFollowing ? "unfollow" : "follow"),
+      kind: "follow",
+      disabled: !availableOnline || people.status !== "ready" || people.changing,
+    });
+    if (people.status === "failed") rows.push(row("Retry following list", "peopleRetry"));
+    rows.push({ kind: "section", title: "Public playlists", action: "" });
+    const publicLists = lists.filter((p) => p.isPublic && p.ownerId === selectedPerson.id);
+    rows.push(...publicLists.map(listRow));
+    if (!publicLists.length)
+      rows.push({ kind: "hint", title: "No public playlists yet.", action: "" });
+  } else if (view === "history") {
+    title = "Import history";
+    const imported = catalog.saved
+      .flatMap((id) => songs.get(id) ?? [])
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    rows.push(...imported.map(songRow));
+    if (availableOnline && removed.length)
+      rows.push(
+        { kind: "section", title: "Removed from Saved", action: "" },
+        ...removed.map((t) => row(t.title, "restore:" + t.id, "Restore to Saved")),
+      );
+    if (!rows.length) rows.push({ kind: "hint", title: "Nothing imported yet.", action: "" });
   } else if (view === "settings") {
     title = "Settings";
-    subtitle = "TikSong " + installedVersion;
+    subtitle = "Preferences";
     if (!owner) rows.push(row("Continue with Google", "login"), row("Sign in with email", "email"));
     rows.push(
-      row("Match song cover", "accent", settings.accent === "cover" ? "On" : "Off"),
-      row("Fade out", "fade", settings.crossfade ? "On" : "Off"),
-      {
-        ...row("Fade duration", "fadeTime", settings.crossfadeSeconds + " seconds"),
-        kind: "slider",
-        value: settings.crossfadeSeconds / 12,
-      },
+      row("TikSong " + installedVersion, ""),
       row("Refresh library", "refresh"),
       row(
         release.version ? "Install " + release.version : "Check for updates",
@@ -430,7 +554,7 @@ function LibraryScreens({ owner }: { owner: string }) {
         release.status,
       ),
     );
-    if (owner) rows.push(row("Sign out", "logout"));
+    // Account controls are part of the native grouped settings header.
   }
   const index = player.queue.findIndex((t) => t.id === player.current?.id);
   const neighbor = (direction: number) =>
@@ -446,8 +570,14 @@ function LibraryScreens({ owner }: { owner: string }) {
     subtitle,
     heroes,
     rows,
-    search: !blocked && ["search", "library", "list"].includes(view ?? ""),
-    query: view === "list" ? listFilter : query,
+    preferences: settings,
+    email: view === "settings" ? email : "",
+    personArt: view === "person" && selectedPerson?.avatar_url ? "person-" + selectedPerson.id : "",
+    currentDownloaded: player.current ? downloads.has(player.current.id) : false,
+    currentDownloadable:
+      !!player.current && availableOnline && !!songs.get(player.current.id)?.audioUrl,
+    search: !blocked && ["search", "library", "list", "people"].includes(view ?? ""),
+    query: view === "list" ? listFilter : view === "people" ? peopleQuery : query,
     deviceOnly,
     blocked,
     online: availableOnline,
@@ -531,12 +661,25 @@ function LibraryScreens({ owner }: { owner: string }) {
         artwork(id, profile.avatar, true, owner);
         return;
       }
+      if (id.startsWith("person-")) {
+        const p = [selectedPerson, ...people.saved, ...(people.result?.people || [])].find(
+          (p) => p && "person-" + p.id === id,
+        );
+        if (p?.avatar_url)
+          void avatarSrc(p.avatar_url)
+            .then((url) => {
+              if (url) artwork(id, url, large, owner);
+            })
+            .catch(() => {});
+        return;
+      }
       if (id.startsWith("preview-") && preview?.coverUrl) {
         artwork(id, preview.coverUrl, large, owner);
         return;
       }
       const t = songs.get(id) ?? (player.current?.id === id ? player.current : null);
       if (t?.coverUrl) artwork(id, t.coverUrl, large, owner);
+      else if (t && !t.cover_path) letterArtwork(id, artist(t), large, owner);
     },
     act: (action, value = "") => {
       const idx = action.indexOf(":"),
@@ -630,6 +773,69 @@ function LibraryScreens({ owner }: { owner: string }) {
             setLimit(100);
           }
           push(action);
+          return;
+        }
+        if (verb === "people" || verb === "history") {
+          if (verb === "people") setPeopleQuery("");
+          push(verb);
+          return;
+        }
+        if (verb === "peopleQuery") {
+          setPeopleQuery(value);
+          return;
+        }
+        if (verb === "peopleRetry") {
+          people.retry();
+          return;
+        }
+        if (verb === "person") {
+          const person = [...people.saved, ...(people.result?.people || [])].find(
+            (p) => p.id === id,
+          );
+          if (person) {
+            setSelectedPerson(person);
+            push(action);
+          }
+          return;
+        }
+        if (verb === "follow" || verb === "unfollow") {
+          if (selectedPerson) await people.setFollow(selectedPerson, verb === "follow");
+          return;
+        }
+        if (
+          verb === "dashboard" &&
+          availableOnline &&
+          ["owner", "admin"].includes(profile.role || "")
+        ) {
+          send({ system: "dashboard" });
+          return;
+        }
+        if (verb === "restore" && availableOnline && owner && removed.some((t) => t.id === id)) {
+          const { error } = await supabase
+            .from("tracks")
+            .update({ removed: false })
+            .eq("user_id", owner)
+            .eq("id", id);
+          if (error) throw error;
+          refresh();
+          return;
+        }
+        if (verb === "pref") {
+          if (id === "theme" && (value === "dark" || value === "light" || value === "system"))
+            update({ theme: value });
+          if (id === "background" && BACKGROUNDS.some((v) => v.id === value))
+            update({ background: value });
+          if (id === "radius" && RADII.some((v) => v.id === value)) update({ radius: value });
+          if (id === "textSize" && TEXT_SIZES.some((v) => v.id === value))
+            update({ textSize: value });
+          if (id === "accent" && (value === "cover" || ACCENTS.some((v) => v.id === value)))
+            update({ accent: value });
+          if (id === "playerColor" && (!value || /^#[0-9a-f]{6}$/i.test(value)))
+            update({ playerColor: value || null });
+          if (id === "resumePosition") update({ resumePosition: value === "on" });
+          if (id === "crossfade") update({ crossfade: value === "on" });
+          if (id === "quality" && (value === "high" || value === "standard"))
+            update({ quality: value });
           return;
         }
         if (verb === "refresh") {
@@ -744,7 +950,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           if (!url || operation.current) return;
           operation.current = true;
           try {
-            await importLink(url);
+            await importLink(url, settings.quality);
             setPreview(null);
             setStack(["library", "list:saved"]);
             setListFilter("");
@@ -812,7 +1018,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           operation.current = true;
           setMessage("Saving sound…");
           try {
-            const msg = await importLink(verb === "shared" ? id : value);
+            const msg = await importLink(verb === "shared" ? id : value, settings.quality);
             setMessage(msg);
             if (verb === "shared") {
               window.tikSongFinishShare?.(id);

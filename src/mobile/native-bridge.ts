@@ -16,6 +16,41 @@ export function send(value: object) {
   host.tsNativeSend?.(json);
   host.webkit?.messageHandlers?.tikSongLibrary?.postMessage(json);
 }
+export function letterArtwork(id: string, artist: string, large = false, owner = "") {
+  const palette = ["#25845e", "#a94e78", "#586fa5", "#75549e", "#92652b", "#277985"];
+  const hash = [...artist].reduce((n, c) => (Math.imul(n, 31) + c.codePointAt(0)!) >>> 0, 0);
+  const color = palette[hash % palette.length]!;
+  const canvas = document.createElement("canvas");
+  const size = large ? 420 : 88;
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, size, size);
+  ctx.font = "600 " + Math.round(size * 0.58) + "px -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(Array.from(artist.trim())[0]?.toLocaleUpperCase() || "♪", size / 2, size * 0.53);
+  const rgb = color
+    .slice(1)
+    .match(/../g)!
+    .map((x) => parseInt(x, 16)) as [number, number, number];
+  const accent =
+    "#" +
+    coverPalette(rgb)
+      .dark.accent.match(/\d+/g)!
+      .map((x) => Number(x).toString(16).padStart(2, "0"))
+      .join("");
+  send({
+    art: id,
+    large,
+    owner,
+    color,
+    accent,
+    image: canvas.toDataURL("image/jpeg", 0.85).split(",")[1],
+  });
+}
 const pending = new Map<string, Promise<{ image: string; color: string; accent: string }>>();
 export function artwork(id: string, source: string, large = false, owner = "") {
   if (!source) return;
