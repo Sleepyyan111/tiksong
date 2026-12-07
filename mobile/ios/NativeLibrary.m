@@ -1,10 +1,11 @@
 #import "NativeLibrary.h"
-#import <PhotosUI/PhotosUI.h>
 #import <AVKit/AVKit.h>
+#import <PhotosUI/PhotosUI.h>
 #import "ClassicStyle.h"
 #import "NativeAudio.h"
-#import "Preferences.h"
 #import "PlayerGeometry.h"
+#import "Preferences.h"
+#import "StaffDashboard.h"
 
 static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angle) {
   CGAffineTransform translation = CGAffineTransformMakeTranslation(offset, 0);
@@ -37,6 +38,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic, strong) TSGlass *dockGlass;
 @property(nonatomic, weak) UIView *dockTrack;
 @property(nonatomic, strong) UIPanGestureRecognizer *dockPan;
+@property(nonatomic, strong) UIScreenEdgePanGestureRecognizer *dashboardBack;
 @property(nonatomic, weak) AVPlayerViewController *staffPreview;
 @property(nonatomic, strong) UIProgressView *progress;
 @property(nonatomic, weak) UISlider *seek, *volumeSlider;
@@ -53,6 +55,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic) NSInteger skipDirection;
 @property(nonatomic) NSUInteger swipeGeneration;
 @property(nonatomic, copy) NSString *photoOwner, *draftLink;
+@property(nonatomic, copy) NSString *staffDraft, *staffOriginalName, *revealStaff;
 @end
 @implementation NativeLibrary
 - (void)act:(NSString *)action value:(NSString *)value {
@@ -148,6 +151,12 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   self.table.dropDelegate = self;
   self.table.dragInteractionEnabled = YES;
   self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+  self.dashboardBack =
+      [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self
+                                                        action:@selector(backFromDashboard:)];
+  self.dashboardBack.edges = UIRectEdgeLeft;
+  self.dashboardBack.enabled = NO;
+  [self.table addGestureRecognizer:self.dashboardBack];
   self.table.estimatedRowHeight = 64;
   [self.content addArrangedSubview:self.table];
   self.notice = TSLabel(nil, 12, 600, TSMuted());
@@ -270,6 +279,15 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                           : @"query"
       value:field.text];
 }
+- (void)backFromDashboard:(UIScreenEdgePanGestureRecognizer *)pan {
+  if (pan.state == UIGestureRecognizerStateEnded && [pan translationInView:self.table].x > 50)
+    [self act:@"back" value:nil];
+}
+- (BOOL)accessibilityPerformEscape {
+  if (![self.model[@"page"] isEqual:@"dashboard"]) return [super accessibilityPerformEscape];
+  [self act:@"back" value:nil];
+  return YES;
+}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
   [field resignFirstResponder];
   return YES;
@@ -277,6 +295,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (void)editLink:(UITextField *)field {
   self.draftLink = field.text;
   [self act:@"clearPreview" value:nil];
+}
+- (void)editStaffName:(UITextField *)field {
+  self.staffDraft = field.text;
 }
 - (void)slid:(UISlider *)slider {
   [self act:slider.accessibilityIdentifier value:@(slider.value).stringValue];
@@ -622,6 +643,19 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [self sizeHeader];
     return;
   }
+  if ([page isEqual:@"dashboard"] && ![m[@"blocked"] boolValue]) {
+    [self space:44 in:self.head];
+    [self add:[self label:[title hasPrefix:@"Owner"] ? @"OWNER" : @"ADMIN"
+                     size:11
+                   weight:650
+                    muted:YES]
+          gap:4];
+    [self add:[self label:title size:32 weight:750 muted:NO] gap:18];
+    if ([m[@"search"] boolValue]) [self add:[self searchField:m[@"staffPlaceholder"]] gap:0];
+    [self space:16 in:self.head];
+    [self sizeHeader];
+    return;
+  }
   [self space:player ? 8 : (list ? 24 : 36) in:self.head];
   __weak NativeLibrary *owner = self;
   if ([m[@"back"] boolValue]) {
@@ -901,11 +935,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       [self space:14 in:self.head];
     }
     if ([m[@"search"] boolValue])
-      [self
-          add:[self searchField:[page isEqual:@"dashboard"] ? m[@"staffPlaceholder"]
-                                : [page isEqual:@"people"] ? @"Search name or @username"
+      [self add:[self searchField:[page isEqual:@"people"] ? @"Search name or @username"
                                                            : @"Search songs, artists and playlists"]
-          gap:0];
+            gap:0];
   }
   [self sizeHeader];
 }
@@ -1200,6 +1232,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   BOOL accountChanged = previous && ![model[@"owner"] isEqual:previous[@"owner"]];
   BOOL staffClosed = [previous[@"staffPreviewTarget"] length] &&
                      ![previous[@"staffPreviewTarget"] isEqual:model[@"staffPreviewTarget"]];
+  if (staffClosed || accountChanged) self.staffDraft = self.staffOriginalName = nil;
+  if (moved || accountChanged || ![model[@"search"] boolValue]) self.revealStaff = nil;
   if ((accountChanged || staffClosed) &&
       [self.presentedViewController isKindOfClass:UIAlertController.class])
     [self.presentedViewController dismissViewControllerAnimated:NO completion:nil];
@@ -1274,7 +1308,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   NSString *notice = model[@"notice"];
   self.notice.text =
       notice.length ? notice : ([model[@"offline"] boolValue] ? @"You’re offline" : @"");
-  BOOL staffScreen = [model[@"page"] isEqual:@"dashboard"] || [model[@"page"] hasPrefix:@"staff:"];
+  BOOL staffScreen = [model[@"page"] isEqual:@"dashboard"];
+  self.dashboardBack.enabled = staffScreen;
   if (staffScreen && [model[@"rows"] count] &&
       [model[@"rows"][0][@"title"] isEqual:@"Currently offline"])
     self.notice.text = @"";
@@ -1287,8 +1322,23 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   BOOL rowsChanged = ![previous[@"rows"] isEqual:model[@"rows"]];
   BOOL playerModes = full && (![previous[@"shuffle"] isEqual:model[@"shuffle"]] ||
                               ![previous[@"repeat"] isEqual:model[@"repeat"]]);
-  if (moved || styled || playerModes || (rowsChanged && !self.volumeSlider.tracking))
+  if (staffScreen && rowsChanged && !moved && !styled && [model[@"staffPreviewTarget"] length] &&
+      [self.table numberOfRowsInSection:0] == [previous[@"rows"] count] &&
+      [model[@"staffPreviewTarget"] isEqual:previous[@"staffPreviewTarget"]])
+    [self updateStaffRowsFrom:previous[@"rows"] to:model[@"rows"]];
+  else if (moved || styled || playerModes || (rowsChanged && !self.volumeSlider.tracking))
     [self.table reloadData];
+  if (self.revealStaff && [self.revealStaff isEqual:model[@"staffPreviewTarget"]]) {
+    NSUInteger detail =
+        [model[@"rows"] indexOfObjectPassingTest:^BOOL(NSDictionary *r, NSUInteger i, BOOL *stop) {
+          return [r[@"kind"] isEqual:@"staffDetail"];
+        }];
+    self.revealStaff = nil;
+    if (detail != NSNotFound)
+      [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:detail inSection:0]
+                        atScrollPosition:UITableViewScrollPositionTop
+                                animated:!UIAccessibilityIsReduceMotionEnabled()];
+  }
   if (moved) {
     [self.table layoutIfNeeded];
     CGFloat max = MAX(0, self.table.contentSize.height - self.table.bounds.size.height +
@@ -1435,8 +1485,30 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if ([self.model[@"profile"] isKindOfClass:NSDictionary.class]) return 0;
   return [self.model[@"rows"] count];
 }
+- (void)updateStaffRowsFrom:(NSArray *)before to:(NSArray *)after {
+  // Keep the username field and its selection alive while the song list arrives.
+  NSInteger common = MIN(before.count, after.count);
+  NSMutableArray *reload = [NSMutableArray array], *insert = [NSMutableArray array],
+                 *remove = [NSMutableArray array];
+  for (NSInteger i = 0; i < common; i++)
+    if (![before[i] isEqual:after[i]] || (before.count != after.count && i == common - 1))
+      [reload addObject:[NSIndexPath indexPathForRow:i inSection:0]];
+  for (NSInteger i = common; i < (NSInteger)before.count; i++)
+    [remove addObject:[NSIndexPath indexPathForRow:i inSection:0]];
+  for (NSInteger i = common; i < (NSInteger)after.count; i++)
+    [insert addObject:[NSIndexPath indexPathForRow:i inSection:0]];
+  [UIView performWithoutAnimation:^{
+    [self.table beginUpdates];
+    [self.table deleteRowsAtIndexPaths:remove withRowAnimation:UITableViewRowAnimationNone];
+    [self.table insertRowsAtIndexPaths:insert withRowAnimation:UITableViewRowAnimationNone];
+    [self.table reloadRowsAtIndexPaths:reload withRowAnimation:UITableViewRowAnimationNone];
+    [self.table endUpdates];
+  }];
+}
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)index {
   NSString *k = self.model[@"rows"][index.row][@"kind"];
+  if ([k hasPrefix:@"staff"])
+    return TSStaffRowHeight(k, index.row + 1 == [self.model[@"rows"] count]);
   if ([k isEqual:@"saved"]) return 120;
   if ([k isEqual:@"playlist"]) return 72;
   if ([k isEqual:@"section"]) return 53;
@@ -1519,6 +1591,40 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   cell.accessibilityLabel = nil;
   cell.isAccessibilityElement = NO;
   cell.accessibilityTraits = UIAccessibilityTraitNone;
+  if ([kind hasPrefix:@"staff"]) {
+    UIImageView *photo = nil;
+    if ([r[@"art"] length]) {
+      photo = [self art:r[@"art"] large:NO];
+      if (![self.images objectForKey:r[@"art"]]) photo.image = nil;
+      photo.backgroundColor = UIColor.clearColor;
+      photo.layer.cornerRadius = 0;
+    }
+    UITextField *username = nil;
+    if ([kind isEqual:@"staffRename"]) {
+      if (![self.staffOriginalName isEqual:r[@"username"]]) {
+        self.staffOriginalName = r[@"username"];
+        self.staffDraft = nil;
+      }
+      username = [self field:@"Username" value:self.staffDraft ?: r[@"username"]];
+      UILabel *prefix = TSLabel(@"@", 14, 500, TSMuted());
+      prefix.frame = CGRectMake(0, 0, 27, 44);
+      prefix.textAlignment = NSTextAlignmentRight;
+      username.leftView = prefix;
+      username.autocapitalizationType = UITextAutocapitalizationTypeNone;
+      username.autocorrectionType = UITextAutocorrectionTypeNo;
+      username.enabled = ![r[@"controls"][0][@"disabled"] boolValue];
+      [username addTarget:self
+                    action:@selector(editStaffName:)
+          forControlEvents:UIControlEventEditingChanged];
+    }
+    __weak NativeLibrary *owner = self;
+    TSFillStaffRow(cell, r, index.row + 1 == [self.model[@"rows"] count], [self accent], photo,
+                   username, ^(NSDictionary *control, NSString *value) {
+                     [owner.view endEditing:YES];
+                     [owner performRow:control value:value];
+                   });
+    return cell;
+  }
   if ([kind isEqual:@"saved"]) {
     [self fillSaved:r in:cell.contentView];
     cell.isAccessibilityElement = YES;
@@ -1705,11 +1811,19 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
   [table deselectRowAtIndexPath:index animated:YES];
   NSDictionary *r = self.model[@"rows"][index.row];
+  if ([r[@"kind"] isEqual:@"staffUser"]) {
+    [self.view endEditing:YES];
+    self.revealStaff = [r[@"selected"] boolValue] ? nil : [r[@"action"] substringFromIndex:5];
+  }
+  [self performRow:r value:nil];
+}
+- (void)performRow:(NSDictionary *)r value:(NSString *)value {
   if (![r[@"action"] length] || [r[@"disabled"] boolValue] || [r[@"kind"] isEqual:@"slider"] ||
       [r[@"kind"] isEqual:@"transport"])
     return;
   if ([r[@"confirm"] length]) {
-    NSString *scope = self.model[@"owner"], *page = self.model[@"page"];
+    NSString *scope = self.model[@"owner"], *page = self.model[@"page"],
+             *target = self.model[@"staffPreviewTarget"];
     UIAlertController *sheet =
         [UIAlertController alertControllerWithTitle:r[@"title"]
                                             message:r[@"confirm"]
@@ -1717,18 +1831,21 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel"
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Confirm"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *a) {
-                                              if ([self.model[@"owner"] isEqual:scope] &&
-                                                  [self.model[@"page"] isEqual:page])
-                                                [self act:r[@"action"] value:nil];
-                                            }]];
+    [sheet
+        addAction:[UIAlertAction actionWithTitle:@"Confirm"
+                                           style:UIAlertActionStyleDefault
+                                         handler:^(UIAlertAction *a) {
+                                           if ([self.model[@"owner"] isEqual:scope] &&
+                                               [self.model[@"page"] isEqual:page] &&
+                                               (!target.length ||
+                                                [target isEqual:self.model[@"staffPreviewTarget"]]))
+                                             [self act:r[@"action"] value:nil];
+                                         }]];
     [self presentViewController:sheet animated:YES completion:nil];
   } else if (r[@"prompt"])
     [self prompt:r[@"title"] placeholder:r[@"prompt"] action:r[@"action"]];
   else
-    [self act:r[@"action"] value:nil];
+    [self act:r[@"action"] value:value];
 }
 - (NSArray<UIDragItem *> *)tableView:(UITableView *)table
         itemsForBeginningDragSession:(id<UIDragSession>)session

@@ -12,17 +12,37 @@ type ImportItem = {
   removed: boolean;
   audio_path: string;
 };
+type Control = {
+  title: string;
+  action: string;
+  icon: string;
+  disabled: boolean;
+  confirm: string | undefined;
+};
 type Entry = {
   kind: string;
   title: string;
   action: string;
   sub?: string;
-  prompt?: string;
-  confirm?: string;
-  disabled?: boolean;
+  art?: string;
+  role?: string;
+  banned?: boolean;
+  selected?: boolean;
+  username?: string;
+  controls?: Control[];
 };
 const hint = (title: string): Entry => ({ kind: "hint", title, action: "" });
-const section = (title: string): Entry => ({ kind: "section", title, action: "" });
+const name = (u: StaffUser) => u.display_name || u.username || "Listener";
+const avatarKey = (u: StaffUser) =>
+  u.avatar_url
+    ? "staff-" +
+      u.id +
+      "-" +
+      u.avatar_url
+        .split("/")
+        .pop()
+        ?.replace(/[^a-zA-Z0-9_-]/g, "")
+    : "";
 type Directory = { key: string; users: StaffUser[]; role: string; error?: string };
 
 export function useDashboard(
@@ -32,21 +52,21 @@ export function useDashboard(
   blocked: boolean,
   epoch: number,
 ) {
-  const active = !blocked && (page === "dashboard" || page.startsWith("staff:"));
-  const target = page.startsWith("staff:") ? page.slice(6) : "";
+  const active = !blocked && page === "dashboard";
+  const [target, setTarget] = useState("");
   const [query, setQuery] = useState(""),
     [version, setVersion] = useState(0);
   const [directory, setDirectory] = useState<Directory>(),
     [imports, setImports] = useState<{ key: string; items: ImportItem[]; error?: string }>();
   const [pending, setPending] = useState(false);
   const writing = useRef(false);
-  const key = JSON.stringify([owner, query.trim(), version, epoch]);
+  const key = JSON.stringify([owner, query.trim(), epoch]);
   const scope = useRef("");
-  scope.current = active && network ? key + target : "";
   const retry = () => setVersion((v) => v + 1);
   // Staff records stay in memory and disappear as soon as the dashboard loses access.
   useEffect(() => {
     if (!active || !network) {
+      setTarget("");
       setDirectory(undefined);
       setImports(undefined);
       return;
@@ -85,10 +105,11 @@ export function useDashboard(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [active, network, owner, key]);
+  }, [active, network, owner, key, version]);
   const data = active && network && directory?.key === key ? directory : undefined;
   const user = data?.users.find((u) => u.id === target);
   const trackKey = key + target;
+  scope.current = user ? trackKey : "";
   useEffect(() => {
     if (!user || !active || !network) {
       setImports(undefined);
@@ -123,16 +144,7 @@ export function useDashboard(
   }, [user, trackKey, active, network]);
   const songs = user && imports?.key === trackKey ? imports : undefined;
   const rows: Entry[] = [];
-  const name = (u: StaffUser) => u.display_name || u.username || "Listener";
-  const label = (u: StaffUser) =>
-    [
-      u.username && "@" + u.username,
-      data?.role === "owner" && u.email,
-      u.role,
-      u.banned && "Banned",
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  const controls: Control[] = [];
   if (!network) rows.push(hint("Currently offline"));
   else if (!data) rows.push(hint("Loading dashboard…"));
   else if (data.error)
@@ -145,54 +157,115 @@ export function useDashboard(
       { kind: "action", title: "Retry", action: "staffRetry" },
     );
   else if (data.role === "user") rows.push(hint("You no longer have dashboard access."));
-  else if (!target) {
-    for (const u of data.users)
+  else {
+    for (const u of data.users) {
       rows.push({
-        kind: "action",
+        kind: "staffUser",
         title: name(u),
-        sub: label(u) + " · " + u.track_count + " songs",
+        sub: [
+          u.username ? "@" + u.username : "No username",
+          data.role === "owner" && u.email,
+          u.track_count + (u.track_count === 1 ? " song" : " songs"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        role: u.role,
+        banned: u.banned,
+        art: avatarKey(u),
+        selected: u.id === target,
         action: "staff:" + u.id,
       });
+    }
     if (!rows.length) rows.push(hint("No matching accounts."));
-  } else if (!user) rows.push(hint("Account no longer in these results."));
-  else {
-    rows.push(hint(label(user)), hint("Joined " + new Date(user.created_at).toLocaleDateString()));
-    if (user.role === "owner") rows.push(hint("The owner account is protected."));
-    else {
-      rows.push(section("Account controls"));
-      const item = (title: string, verb: string, extra: Partial<Entry> = {}) =>
-        rows.push({
-          kind: "action",
+  }
+  if (user && data) {
+    rows.push({
+      kind: "staffDetail",
+      title: name(user),
+      action: "",
+      sub: "Joined " + new Date(user.created_at).toLocaleDateString(),
+    });
+    if (user.role === "owner") {
+      rows.push({ kind: "staffNote", title: "The owner account is protected.", action: "" });
+    } else {
+      const control = (
+        title: string,
+        verb: string,
+        icon: string,
+        confirm?: string,
+        disabled = false,
+      ) => {
+        const c = {
           title,
           action: "moderate-" + verb + ":" + user.id,
-          disabled: pending,
-          ...extra,
-        });
-      item("Change username", "rename", { prompt: "New username" });
-      if (user.avatar_url)
-        item("Remove profile picture", "picture", {
-          confirm: "Remove the profile picture for " + name(user) + "?",
-        });
+          icon,
+          disabled: pending || disabled,
+          confirm,
+        };
+        controls.push(c);
+        return c;
+      };
+      rows.push({
+        kind: "staffRename",
+        title: "Username",
+        action: "",
+        username: user.username || "",
+        controls: [control("Rename", "rename", "pencil")],
+      });
+      const buttons = [
+        control(
+          "Remove picture",
+          "picture",
+          "image-off",
+          "Remove the profile picture for " + name(user) + "?",
+          !user.avatar_url,
+        ),
+      ];
       if (data.role === "owner") {
         const admin = user.role === "admin";
-        item(admin ? "Remove admin access" : "Make admin", admin ? "demote" : "promote", {
-          confirm:
+        buttons.push(
+          control(
+            admin ? "Demote" : "Make admin",
+            admin ? "demote" : "promote",
+            admin ? "shield-off" : "shield",
             (admin ? "Remove admin access for " : "Give admin access to ") + name(user) + "?",
-        });
-        item(user.banned ? "Unban account" : "Ban account", user.banned ? "unban" : "ban", {
-          confirm: (user.banned ? "Restore access for " : "Block access for ") + name(user) + "?",
+          ),
+        );
+      }
+      rows.push({ kind: "staffButtons", title: "", action: "", controls: buttons });
+      if (data.role === "owner") {
+        rows.push({
+          kind: "staffButtons",
+          title: "",
+          action: "",
+          controls: [
+            control(
+              user.banned ? "Unban" : "Ban",
+              user.banned ? "unban" : "ban",
+              "ban",
+              (user.banned ? "Restore access for " : "Block access for ") + name(user) + "?",
+            ),
+          ],
         });
       }
     }
-    rows.push(section("Imported songs"));
+    rows.push({
+      kind: "staffSongs",
+      title: songs && !songs.error ? "Songs (" + songs.items.length + ")" : "Songs",
+      action: "",
+    });
     if (songs?.error)
-      rows.push(hint(songs.error), { kind: "action", title: "Retry", action: "staffRetry" });
-    else if (!songs) rows.push(hint("Loading songs…"));
-    else if (!songs.items.length) rows.push(hint("No imported songs."));
+      rows.push({ kind: "staffNote", title: songs.error + " · Retry", action: "staffRetry" });
+    else if (!songs || !songs.items.length)
+      rows.push({
+        kind: "staffNote",
+        title: songs ? "No imported songs." : "Loading songs…",
+        action: "",
+      });
     else
       for (const t of songs.items)
         rows.push({
-          kind: "action",
+          kind: "staffSong",
           title: t.title,
           sub: [t.artist || t.creator, t.removed && "Removed"].filter(Boolean).join(" · "),
           action: "staffPreview:" + t.id,
@@ -223,7 +296,7 @@ export function useDashboard(
     }
     if (id !== user.id || user.role === "owner" || writing.current) return;
     const mode = verb.replace(/^moderate-/, "");
-    if (!rows.some((r) => r.action === verb + ":" + id)) return;
+    if (!controls.some((c) => c.action === verb + ":" + id && !c.disabled)) return;
     writing.current = true;
     setPending(true);
     try {
@@ -251,10 +324,20 @@ export function useDashboard(
   return {
     rows,
     query,
-    setQuery,
+    search(value: string) {
+      setQuery(value);
+      setTarget("");
+    },
+    toggle(id: string) {
+      if (data?.users.some((u) => u.id === id))
+        setTarget((previous) => (previous === id ? "" : id));
+    },
+    avatar(key: string) {
+      return data?.users.find((u) => avatarKey(u) === key)?.avatar_url;
+    },
     retry,
     perform,
     user,
-    title: user ? name(user) : target ? "Account" : undefined,
+    role: data?.role,
   };
 }

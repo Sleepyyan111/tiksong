@@ -107,6 +107,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   const page = stack.at(-1)!,
     [view, arg = ""] = page.split(":");
   const dashboard = useDashboard(owner, page, network, blocked, epoch);
+  const dashboardRole = dashboard.role || role;
   const [limit, setLimit] = useState(100);
   const push = (p: string) => setStack((s) => (s.at(-1) === p ? s : [...s, p]));
   const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : ["library"]));
@@ -456,8 +457,8 @@ function LibraryScreens({ owner }: { owner: string }) {
       rows.push(row("Find people", "people"), row("History", "history"));
     }
     rows.push(row("Settings", "settings"));
-  } else if (view === "dashboard" || view === "staff") {
-    title = dashboard.title || (role === "owner" ? "Owner Dashboard" : "Admin Dashboard");
+  } else if (view === "dashboard") {
+    title = dashboardRole === "owner" ? "Owner Dashboard" : "Admin Panel";
     rows.push(...dashboard.rows);
   } else if (view === "people") {
     title = "Find people";
@@ -555,11 +556,11 @@ function LibraryScreens({ owner }: { owner: string }) {
     currentDownloadable:
       !!player.current && availableOnline && !!songs.get(player.current.id)?.audioUrl,
     staffPreviewTarget: dashboard.user?.id || "",
-    staffPlaceholder: role === "owner" ? "Search username or email" : "Search username",
+    staffPlaceholder: dashboardRole === "owner" ? "Search username or email" : "Search username",
     search:
       !blocked &&
       (["search", "library", "list", "people"].includes(view ?? "") ||
-        (view === "dashboard" && network && ["owner", "admin"].includes(role))),
+        (view === "dashboard" && network && ["owner", "admin"].includes(dashboardRole))),
     query:
       view === "dashboard"
         ? dashboard.query
@@ -649,6 +650,16 @@ function LibraryScreens({ owner }: { owner: string }) {
     art: (id, large) => {
       if (id === screen.profile?.art && profile.avatar) {
         artwork(id, profile.avatar, true, owner);
+        return;
+      }
+      if (id.startsWith("staff-")) {
+        const path = dashboard.avatar(id);
+        if (path)
+          void avatarSrc(path)
+            .then((url) => {
+              if (url) artwork(id, url, false, owner);
+            })
+            .catch(() => {});
         return;
       }
       if (id.startsWith("person-")) {
@@ -766,7 +777,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "dashboard" && ["owner", "admin"].includes(role)) {
-          dashboard.setQuery("");
+          dashboard.search("");
           setMessage("");
           push("dashboard");
           return;
@@ -777,11 +788,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           dashboard.rows.some((r) => r.action === action)
         ) {
           setMessage("");
-          push(action);
+          dashboard.toggle(id);
           return;
         }
         if (verb === "staffQuery" && view === "dashboard") {
-          dashboard.setQuery(value);
+          dashboard.search(value);
           return;
         }
         if (verb === "staffRetry") {
