@@ -20,6 +20,10 @@ void TSFill(UIView *child, UIView *parent, UIEdgeInsets insets);
 void TSRound(UIView *view, CGFloat radius);
 void TSRespond(UIButton *button, void (^handler)(void));
 UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL primary);
+@interface TSGlass : UIVisualEffectView
+@property(nonatomic, strong) UIColor *wash;
++ (instancetype)behind:(UIView *)view;
+@end
 @interface TSSurfaceView : UIView
 @property(nonatomic) BOOL striped;
 @property(nonatomic, strong) UIColor *accent;

@@ -215,7 +215,7 @@ export function IPhonePlayerProvider({ owner, children }: { owner: string; child
     toggle: () => command("toggle"),
     next: () => command("next"),
     prev: () => command("previous"),
-    skipTrack: (d) => command(d === 1 ? "next" : "previous"),
+    skipTrack: (d) => command(d === 1 ? "next" : "skipBack"),
     seek: (time) => command("seek", { time }),
     setVolume: (volume) => command("volume", { volume }),
     toggleShuffle: () => command("shuffle"),

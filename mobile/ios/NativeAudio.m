@@ -37,6 +37,7 @@ static double Seconds(CMTime time) {
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSURL *> *files;
 @property(nonatomic, strong) NSURL *directory;
 @property(nonatomic, strong) NSArray<NSDictionary *> *queue;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *shuffleHistory;
 @property(nonatomic) NSInteger index;
 @property(nonatomic, copy) NSString *owner, *repeatMode, *problem;
 @property(nonatomic, strong) NSCache *covers;
@@ -55,6 +56,7 @@ static double Seconds(CMTime time) {
     self.online = YES;
     self.repeatMode = @"off";
     self.queue = @[];
+    self.shuffleHistory = [NSMutableArray new];
     self.index = NSNotFound;
     self.writes = [NSMutableDictionary new];
     self.files = [NSMutableDictionary new];
@@ -291,7 +293,7 @@ static double Seconds(CMTime time) {
     [self startItem];
     return;
   }
-  NSMutableArray *choices = [NSMutableArray new];
+  NSMutableArray<NSNumber *> *choices = [NSMutableArray new];
   for (NSInteger step = 1; step <= count; step++) {
     NSInteger raw = self.index + step * direction;
     if (automatic && !self.shuffle && [self.repeatMode isEqual:@"off"] && raw >= count) break;
@@ -307,8 +309,19 @@ static double Seconds(CMTime time) {
     return;
   }
   self.pendingSeconds = 0;
-  self.index =
-      [choices[self.shuffle ? arc4random_uniform((uint32_t)choices.count) : 0] integerValue];
+  NSNumber *next = nil;
+  if (self.shuffle && direction < 0) {
+    while (self.shuffleHistory.count && !next) {
+      NSNumber *played = self.shuffleHistory.lastObject;
+      [self.shuffleHistory removeLastObject];
+      if ([choices containsObject:played]) next = played;
+    }
+  } else if (self.shuffle) {
+    [self.shuffleHistory addObject:@(self.index)];
+    if (self.shuffleHistory.count > 256) [self.shuffleHistory removeObjectAtIndex:0];
+  }
+  self.index = (next ?: choices[self.shuffle ? arc4random_uniform((uint32_t)choices.count) : 0])
+                   .integerValue;
   self.wantsPlay = YES;
   self.held = NO;
   [self replace:nil];
@@ -363,6 +376,10 @@ static double Seconds(CMTime time) {
     [self advance:1 automatic:NO];
     return;
   }
+  if ([op isEqual:@"skipBack"]) {
+    [self advance:-1 automatic:NO];
+    return;
+  }
   if ([op isEqual:@"previous"]) {
     if (Seconds(self.player.currentTime) > 3)
       [self transport:@"seek" value:0];
@@ -382,7 +399,10 @@ static double Seconds(CMTime time) {
     return;
   }
   if ([op isEqual:@"volume"]) self.volume = Bound(value, 1);
-  if ([op isEqual:@"shuffle"]) self.shuffle = !self.shuffle;
+  if ([op isEqual:@"shuffle"]) {
+    self.shuffle = !self.shuffle;
+    [self.shuffleHistory removeAllObjects];
+  }
   if ([op isEqual:@"repeat"])
     self.repeatMode = [self.repeatMode isEqual:@"off"]   ? @"all"
                       : [self.repeatMode isEqual:@"all"] ? @"one"
@@ -606,6 +626,7 @@ static double Seconds(CMTime time) {
       index++;
     }
     if (index < (NSInteger)items.count) {
+      [self.shuffleHistory removeAllObjects];
       self.queue = items;
       self.index = index;
       self.wantsPlay = !restore;

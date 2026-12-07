@@ -7,4 +7,5 @@
 @property(nonatomic, weak) NativeAudio *audio;
 @property(nonatomic, copy) void (^systemAction)(NSString *, NSString *);
 - (void)act:(NSString *)action value:(NSString *)value;
+- (void)awaitSession;
 @end

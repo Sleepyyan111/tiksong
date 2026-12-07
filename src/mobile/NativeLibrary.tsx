@@ -5,6 +5,7 @@ import { usePlayer } from "../lib/player";
 import { useDownloads } from "../lib/downloads";
 import { ACCENTS, BACKGROUNDS, RADII, TEXT_SIZES, useSettings } from "../lib/settings";
 import { usePeople } from "./native-people";
+import { useDashboard } from "./native-dashboard";
 import { avatarSrc, type PublicProfile } from "../lib/library";
 import {
   addToPlaylist,
@@ -52,26 +53,9 @@ const row = (title: string, action: string, sub = ""): Row => ({
   action,
   sub,
 });
-function localOwner() {
-  const key =
-    "sb-" + new URL(import.meta.env["VITE_SUPABASE_URL"]).hostname.split(".")[0] + "-auth-token";
-  try {
-    return String(JSON.parse(localStorage.getItem(key) || "null")?.user?.id ?? "");
-  } catch {
-    return "";
-  }
-}
-
-export function NativeLibrary() {
-  const [owner, setOwner] = useState(localOwner);
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      setOwner(session?.user.id ?? (event === "SIGNED_OUT" ? "" : localOwner()));
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
+export function NativeLibrary({ owner }: { owner: string }) {
   return (
-    <IPhonePlayerProvider key={owner} owner={owner}>
+    <IPhonePlayerProvider owner={owner}>
       <LibraryScreens owner={owner} />
     </IPhonePlayerProvider>
   );
@@ -95,6 +79,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       () => !!owner && localStorage.getItem("tiksong-blocked:" + owner) === "1",
     );
   const [profile, setProfile] = useState(() => cachedProfile(owner));
+  const [role, setRole] = useState(profile.role || "user");
   const [listFilter, setListFilter] = useState("");
   const [peopleQuery, setPeopleQuery] = useState("");
   const [selectedPerson, setSelectedPerson] = useState<PublicProfile | null>(null);
@@ -121,6 +106,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     previewRequest = useRef(0);
   const page = stack.at(-1)!,
     [view, arg = ""] = page.split(":");
+  const dashboard = useDashboard(owner, page, network, blocked, epoch);
   const [limit, setLimit] = useState(100);
   const push = (p: string) => setStack((s) => (s.at(-1) === p ? s : [...s, p]));
   const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : ["library"]));
@@ -130,6 +116,10 @@ function LibraryScreens({ owner }: { owner: string }) {
       setNetwork(navigator.onLine);
       refresh();
     };
+    const foreground = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) refresh();
+    };
+    document.addEventListener("visibilitychange", foreground);
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
     const timer = setInterval(
@@ -140,6 +130,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
     };
@@ -158,6 +149,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       if (!active) return;
       const banned = Boolean((data as { banned?: boolean } | null)?.banned);
       setBlocked(banned);
+      setRole((data as { role?: string } | null)?.role || "user");
       localStorage.setItem("tiksong-blocked:" + owner, banned ? "1" : "0");
       if (banned) {
         window.tikSongMusic?.command("pause");
@@ -326,12 +318,6 @@ function LibraryScreens({ owner }: { owner: string }) {
       lists.filter((p) => !p.own && p.isPublic !== false),
       "No public playlists from others yet.",
     );
-    if (!owner)
-      rows.push(
-        row("Continue with Google", "login"),
-        row("Sign in with email", "email"),
-        row("Create account", "signup"),
-      );
     if (owner && !availableOnline && network && !busy) rows.push(row("Retry sync", "refresh"));
   } else if (view === "search" || view === "library") {
     title = view === "library" ? "Playlists" : "Search";
@@ -444,7 +430,6 @@ function LibraryScreens({ owner }: { owner: string }) {
   } else if (view === "import") {
     title = "Import audio";
     subtitle = "Preview a TikTok or SoundCloud link, then add its sound to Saved.";
-    if (!owner) rows.push(row("Continue with Google", "login"), row("Sign in with email", "email"));
     if (preview)
       rows.push(
         {
@@ -465,21 +450,15 @@ function LibraryScreens({ owner }: { owner: string }) {
       });
   } else if (view === "profile") {
     title = "Profile";
-    if (!owner)
-      rows.push(
-        row("Continue with Google", "login"),
-        row("Sign in with email", "email"),
-        row("Create account", "signup"),
-      );
     if (owner) {
-      if (["owner", "admin"].includes(profile.role || ""))
-        rows.push({
-          ...row(profile.role === "owner" ? "Owner Dashboard" : "Admin Dashboard", "dashboard"),
-          disabled: !availableOnline,
-        });
+      if (["owner", "admin"].includes(role))
+        rows.push(row(role === "owner" ? "Owner Dashboard" : "Admin Dashboard", "dashboard"));
       rows.push(row("Find people", "people"), row("History", "history"));
     }
     rows.push(row("Settings", "settings"));
+  } else if (view === "dashboard" || view === "staff") {
+    title = dashboard.title || (role === "owner" ? "Owner Dashboard" : "Admin Dashboard");
+    rows.push(...dashboard.rows);
   } else if (view === "people") {
     title = "Find people";
     if (peopleQuery.trim()) {
@@ -544,7 +523,6 @@ function LibraryScreens({ owner }: { owner: string }) {
   } else if (view === "settings") {
     title = "Settings";
     subtitle = "Preferences";
-    if (!owner) rows.push(row("Continue with Google", "login"), row("Sign in with email", "email"));
     rows.push(
       row("TikSong " + installedVersion, ""),
       row("Refresh library", "refresh"),
@@ -576,8 +554,20 @@ function LibraryScreens({ owner }: { owner: string }) {
     currentDownloaded: player.current ? downloads.has(player.current.id) : false,
     currentDownloadable:
       !!player.current && availableOnline && !!songs.get(player.current.id)?.audioUrl,
-    search: !blocked && ["search", "library", "list", "people"].includes(view ?? ""),
-    query: view === "list" ? listFilter : view === "people" ? peopleQuery : query,
+    staffPreviewTarget: dashboard.user?.id || "",
+    staffPlaceholder: role === "owner" ? "Search username or email" : "Search username",
+    search:
+      !blocked &&
+      (["search", "library", "list", "people"].includes(view ?? "") ||
+        (view === "dashboard" && network && ["owner", "admin"].includes(role))),
+    query:
+      view === "dashboard"
+        ? dashboard.query
+        : view === "list"
+          ? listFilter
+          : view === "people"
+            ? peopleQuery
+            : query,
     deviceOnly,
     blocked,
     online: availableOnline,
@@ -591,7 +581,7 @@ function LibraryScreens({ owner }: { owner: string }) {
             display_name: profile.display_name || "",
             username: profile.username || "",
             bio: profile.bio || "",
-            role: profile.role || "user",
+            role,
             art: profile.avatar_url
               ? "avatar-" +
                 profile.avatar_url
@@ -731,33 +721,6 @@ function LibraryScreens({ owner }: { owner: string }) {
           setQuery(value);
           return;
         }
-        if (verb === "login") {
-          send({ system: "login" });
-          return;
-        }
-        if (verb === "email" || verb === "signup") {
-          if (!value) {
-            send({ system: "credentials", mode: verb });
-            return;
-          }
-          const credentials = JSON.parse(value);
-          const result =
-            verb === "email"
-              ? await supabase.auth.signInWithPassword(credentials)
-              : await supabase.auth.signUp({
-                  ...credentials,
-                  options: { emailRedirectTo: location.origin },
-                });
-          if (result.error) throw result.error;
-          if (!result.data.session) setMessage("Check your email to finish signing up.");
-          return;
-        }
-        if (verb === "session") {
-          const { error } = await supabase.auth.setSession(JSON.parse(value));
-          if (error) throw error;
-          refresh();
-          return;
-        }
         if (verb === "logout") {
           window.tikSongMusic?.command("pause");
           if (usesIPhonePlayer()) void clearIPhoneQueue().catch(() => {});
@@ -802,12 +765,33 @@ function LibraryScreens({ owner }: { owner: string }) {
           if (selectedPerson) await people.setFollow(selectedPerson, verb === "follow");
           return;
         }
+        if (verb === "dashboard" && ["owner", "admin"].includes(role)) {
+          dashboard.setQuery("");
+          setMessage("");
+          push("dashboard");
+          return;
+        }
         if (
-          verb === "dashboard" &&
-          availableOnline &&
-          ["owner", "admin"].includes(profile.role || "")
+          verb === "staff" &&
+          view === "dashboard" &&
+          dashboard.rows.some((r) => r.action === action)
         ) {
-          send({ system: "dashboard" });
+          setMessage("");
+          push(action);
+          return;
+        }
+        if (verb === "staffQuery" && view === "dashboard") {
+          dashboard.setQuery(value);
+          return;
+        }
+        if (verb === "staffRetry") {
+          dashboard.retry();
+          return;
+        }
+        if (verb.startsWith("moderate-") || verb === "staffPreview") {
+          await dashboard.perform(verb, id, value, () => {
+            if (player.playing) player.toggle();
+          });
           return;
         }
         if (verb === "restore" && availableOnline && owner && removed.some((t) => t.id === id)) {
@@ -873,6 +857,10 @@ function LibraryScreens({ owner }: { owner: string }) {
           player.toggle();
           return;
         }
+        if (verb === "swipeNext" || verb === "swipePrevious") {
+          if (player.queue.length > 1) player.skipTrack(verb === "swipeNext" ? 1 : -1);
+          return;
+        }
         if (verb === "next") {
           player.next();
           return;
@@ -926,7 +914,7 @@ function LibraryScreens({ owner }: { owner: string }) {
         if (verb === "saveProfile" || verb === "photo") {
           if (verb === "photo") await savePhoto(value);
           else await saveProfile(owner, value);
-          setProfile(await fetchProfile(owner, profile.role || "user"));
+          setProfile(await fetchProfile(owner, role));
           setMessage("Profile saved");
           return;
         }

@@ -62,7 +62,7 @@ def main():
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
             (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "Preferences", "NativeAudio"],
-             ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "CoreText", "PhotosUI", "SafariServices"], args.profile),
+             ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "AVKit", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "CoreText", "PhotosUI", "SafariServices"], args.profile),
         ]
         for bundle, executable, sources, libraries, profile_path in targets:
             share = bundle == extension

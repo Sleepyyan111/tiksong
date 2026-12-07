@@ -2,7 +2,7 @@
 
 static UIStackView *Card(void) {
   UIStackView *card = TSStack(YES, 0);
-  card.backgroundColor = TSSurface();
+  [TSGlass behind:card];
   TSRound(card, 17);
   card.layer.borderColor = TSBorder().CGColor;
   card.layer.borderWidth = 0.6;

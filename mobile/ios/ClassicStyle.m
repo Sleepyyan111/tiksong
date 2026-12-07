@@ -148,6 +148,56 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
   button.backgroundColor = primary ? TSPrimary() : UIColor.clearColor;
   return button;
 }
+@implementation TSGlass {
+  CAGradientLayer *_sheen;
+}
++ (instancetype)behind:(UIView *)view {
+  TSGlass *glass = [[self alloc] initWithEffect:nil];
+  glass.frame = view.bounds;
+  glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  glass.accessibilityElementsHidden = YES;
+  glass.userInteractionEnabled = NO;
+  glass->_sheen = [CAGradientLayer layer];
+  glass->_sheen.startPoint = CGPointZero;
+  glass->_sheen.endPoint = CGPointMake(1, 1);
+  [glass.contentView.layer addSublayer:glass->_sheen];
+  [view insertSubview:glass atIndex:0];
+  [NSNotificationCenter.defaultCenter
+      addObserver:glass
+         selector:@selector(refreshMaterial)
+             name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+           object:nil];
+  [glass refreshMaterial];
+  return glass;
+}
+- (void)setWash:(UIColor *)wash {
+  if ([_wash isEqual:wash]) return;
+  _wash = wash;
+  [self updateSheen];
+}
+- (void)updateSheen {
+  UIColor *tint = _wash ?: TSText();
+  _sheen.colors = @[
+    (id)[tint colorWithAlphaComponent:_wash ? .18 : .065].CGColor,
+    (id)[tint colorWithAlphaComponent:.025].CGColor
+  ];
+}
+- (void)refreshMaterial {
+  BOOL solid = UIAccessibilityIsReduceTransparencyEnabled();
+  self.effect = solid ? nil : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
+  self.backgroundColor = solid ? TSSurface() : UIColor.clearColor;
+  [self updateSheen];
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _sheen.frame = self.contentView.bounds;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous])
+    [self updateSheen];
+}
+@end
 @implementation TSSurfaceView
 - (void)setAccent:(UIColor *)accent {
   if ([_accent isEqual:accent]) return;
