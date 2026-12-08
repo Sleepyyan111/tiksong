@@ -28,6 +28,7 @@ import { cachedProfile, fetchProfile, saveProfile, savePhoto } from "./native-pr
 import { useImportSearch } from "./use-import-search";
 import { useSoundCloudSearch } from "./soundcloud-search";
 import { importLink, previewLink, type ImportPreview } from "./native-import";
+import { pendingPlaylistOnly, setPlaylistOnly } from "./saved-membership";
 import { useReleaseUpdate } from "./use-release-update";
 import { installedVersion } from "./releases";
 
@@ -43,11 +44,16 @@ type Row = {
   value?: number;
   isPublic?: boolean;
   downloaded?: boolean;
-  inPlaylist?: boolean;
   canEdit?: boolean;
   canMove?: boolean;
   online?: boolean;
   source?: string;
+};
+type PlaylistChoice = {
+  title: string;
+  url: string;
+  trackId?: string;
+  origin: "song" | "catalog" | "soundcloud" | "preview" | "shared" | "link";
 };
 const row = (title: string, action: string, sub = ""): Row => ({
   kind: "action",
@@ -82,12 +88,8 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
   const [importMode, setImportMode] = useState<"link" | "soundcloud">("link");
   const [soundCloudQuery, setSoundCloudQuery] = useState("");
-  const [destinationId, setDestinationId] = useState("saved");
-  const selectedDestination = useRef("saved");
-  function chooseDestination(id: string) {
-    selectedDestination.current = id;
-    setDestinationId(id);
-  }
+  const [choice, setChoice] = useState<PlaylistChoice | null>(null);
+  const activeChoice = useRef<PlaylistChoice | null>(null);
   const [savingImport, setSavingImport] = useState(false);
   const [importNotice, setImportNotice] = useState("");
   const mounted = useRef(true);
@@ -206,7 +208,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   const availableOnline = network && connected;
   const cloud = useSoundCloudSearch(
     soundCloudQuery,
-    view === "import" && importMode === "soundcloud" && availableOnline && !blocked,
+    stack.includes("import") && importMode === "soundcloud" && availableOnline && !blocked,
   );
   const socialScreen = ["people", "person", "library", "search"].includes(view ?? "");
   const peopleTerm = view === "people" ? peopleQuery : query;
@@ -275,46 +277,71 @@ function LibraryScreens({ owner }: { owner: string }) {
   }, [dl.offline, catalog, owner, connected]);
   const list = lists.find((l) => l.id === arg),
     song = songs.get(arg);
-  const destination = lists.find((p) => p.own && p.id === destinationId);
-  const destinationSources = useMemo(
-    () => new Set(destination?.track_ids.map((id) => songs.get(id)?.source_url)),
-    [destination, songs],
+  const ownTracks = useMemo(
+    () => catalog.tracks.filter((t) => t.audio_path.startsWith(owner + "/")),
+    [catalog.tracks, owner],
   );
-  async function saveImport(url: string) {
-    // Two native taps can arrive before React has rendered the new picker selection.
-    const destination = lists.find((p) => p.own && p.id === selectedDestination.current);
-    if (operation.current || !availableOnline || !destination) return false;
+  function openChoice(next: PlaylistChoice) {
+    if (!availableOnline || operation.current || activeChoice.current) return;
+    activeChoice.current = next;
+    setChoice(next);
+    setMessage("");
+    setImportNotice("");
+    push("pickPlaylist");
+  }
+  async function saveToPlaylist(destination: Pick<Collection, "id" | "name"> | null, newName = "") {
+    const request = activeChoice.current;
+    if (!request || operation.current || !availableOnline || (!destination && !newName)) return;
     operation.current = true;
     setSavingImport(true);
     setMessage("");
-    setImportNotice("Adding to " + destination.name + "…");
+    setImportNotice("Adding to " + (destination?.name ?? newName) + "…");
     try {
-      const imported = await importLink(url, settings.quality);
-      if (!mounted.current) return false;
-      if (destination.id !== "saved") {
-        try {
-          const { error } = await addToPlaylist(destination.id, imported.id);
-          if (error) throw error;
-        } catch {
-          throw new Error(
-            "The track is in Saved. Couldn’t add it to " +
-              destination.name +
-              ". Choose a playlist and try again.",
-          );
-        }
+      if (!destination) {
+        const { data, error } = await createPlaylist(newName);
+        if (error || !data) throw error || new Error("Couldn’t create the playlist.");
+        destination = { id: data.id, name: newName };
+        if (mounted.current)
+          setCatalog((c) => ({
+            ...c,
+            lists: [...c.lists, { id: data.id, name: newName, own: true, track_ids: [] }],
+          }));
       }
-      setImportNotice(
-        imported.duplicate && destination.id === "saved"
-          ? "Already in Saved"
-          : "Added to " + destination.name,
-      );
-      return true;
-    } catch (error) {
-      if (mounted.current)
+      const saved = destination.id === "saved";
+      const existing = songs.get(request.trackId || "");
+      // A shared track can be linked directly into a playlist. Saving a copy in
+      // the listener's own library uses the normal account-scoped importer.
+      const imported =
+        existing && (!saved || existing.audio_path.startsWith(owner + "/"))
+          ? { id: existing.id, duplicate: true }
+          : await importLink(request.url, settings.quality);
+      if (saved) {
+        await setPlaylistOnly(owner, imported.id, false);
+      } else {
+        if (!imported.duplicate || pendingPlaylistOnly(owner, imported.id))
+          await setPlaylistOnly(owner, imported.id, true);
+        const { error } = await addToPlaylist(destination.id, imported.id);
+        if (error) throw error;
+      }
+      if (!mounted.current) return;
+      if (request.origin === "shared") {
+        window.tikSongFinishShare?.(request.url);
+        setShared((links) => links.filter((url) => url !== request.url));
+      }
+      if (request.origin === "preview") setPreview((p) => (p?.url === request.url ? null : p));
+      if (request === activeChoice.current) {
+        activeChoice.current = null;
+        setChoice(null);
+        const note = "Added to " + destination.name;
+        setMessage(note);
+        setImportNotice(note);
+        setStack((s) => s.filter((page) => page !== "pickPlaylist"));
+      }
+    } catch {
+      if (mounted.current && request === activeChoice.current)
         setImportNotice(
-          error instanceof Error ? error.message : "Couldn’t add this track. Try again.",
+          "Couldn’t add to " + (destination?.name ?? newName) + ". Select the playlist to retry.",
         );
-      return false;
     } finally {
       operation.current = false;
       if (mounted.current) {
@@ -333,7 +360,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   const listRow = (p: Collection): Row => ({
     kind: p.id === "saved" ? "saved" : "playlist",
     title: p.name,
-    sub: count(p.track_ids.length) + (p.id === "saved" ? " · Default" : ""),
+    sub: count(p.track_ids.length),
     action: "list:" + p.id,
     isPublic: !!p.isPublic,
     art: p.track_ids[0] ?? "",
@@ -470,7 +497,8 @@ function LibraryScreens({ owner }: { owner: string }) {
     const origin = stack.at(-2)?.split(":")[1];
     if (availableOnline && lists.some((p) => p.own && p.id === origin && origin !== "saved"))
       rows.push(row("Remove from playlist", "unlink:" + arg));
-    if (availableOnline) rows.push(row("Add to playlist", "add:" + arg));
+    if (availableOnline && !song.id.startsWith("device-"))
+      rows.push(row("Add to playlist", "add:" + arg));
   } else if (view === "options" && list) {
     title = list.name;
     rows.push(
@@ -478,16 +506,32 @@ function LibraryScreens({ owner }: { owner: string }) {
       row("Make public", "public:" + arg),
       row("Make private", "private:" + arg),
     );
-  } else if (view === "add") {
+  } else if (view === "pickPlaylist" && choice) {
     title = "Add to playlist";
-    rows.push(
-      ...lists.filter((l) => l.own && l.id !== "saved").map((l) => row(l.name, "into:" + l.id)),
-    );
-    if (!rows.length) rows.push({ ...row("New playlist", "createAdd"), prompt: "Playlist name" });
+    subtitle = choice.title;
+    const ownCopy = ownTracks.find((t) => t.id === choice.trackId || t.source_url === choice.url);
+    for (const p of lists.filter((l) => l.own)) {
+      const alreadyAdded = p.track_ids.some((id) => id === choice.trackId || id === ownCopy?.id);
+      rows.push({
+        ...row(
+          p.name,
+          "choosePlaylist:" + p.id,
+          alreadyAdded ? "Already added" : count(p.track_ids.length),
+        ),
+        kind: "destination",
+        art: p.track_ids[0] || "",
+        disabled: !availableOnline || savingImport || alreadyAdded,
+      });
+    }
+    rows.push({
+      ...row("New playlist", "newDestination"),
+      prompt: "Playlist name",
+      disabled: !availableOnline || savingImport,
+    });
   } else if (view === "catalog" && picked) {
     title = picked.title;
     subtitle = picked.artist + " · " + picked.provider;
-    rows.push({ ...row("Add to Saved", "saveHit"), disabled: !availableOnline });
+    rows.push({ ...row("Add to playlist…", "saveHit"), disabled: !availableOnline });
   } else if (view === "queue") {
     title = "Queue";
     subtitle = "NOW PLAYING";
@@ -517,13 +561,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           rows.push({ ...row("No matching tracks.", ""), kind: "hint" });
         else {
           for (const hit of cloud.result.tracks) {
-            const added = destinationSources.has(hit.url);
             rows.push({
               ...row(hit.title, "importResult:" + hit.url, hit.artist),
               kind: "cloudResult",
               art: hit.art,
-              inPlaylist: added,
-              disabled: added || savingImport || !destination,
+              disabled: savingImport,
             });
           }
         }
@@ -541,14 +583,14 @@ function LibraryScreens({ owner }: { owner: string }) {
               .replace(/[^a-zA-Z0-9_-]/g, ""),
         },
         {
-          ...row("Add to " + (destination?.name || "playlist"), "savePreview"),
-          disabled: savingImport || !availableOnline || !destination,
+          ...row("Add to playlist…", "savePreview"),
+          disabled: savingImport || !availableOnline,
         },
       );
     for (const url of importMode === "link" ? shared : [])
       rows.push({
-        ...row("Add shared sound to " + (destination?.name || "playlist"), "shared:" + url, url),
-        disabled: !owner || !availableOnline || savingImport || !destination,
+        ...row("Add shared sound to playlist…", "shared:" + url, url),
+        disabled: !owner || !availableOnline || savingImport,
       });
   } else if (view === "profile") {
     title = "Profile";
@@ -612,9 +654,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       rows.push({ kind: "hint", title: "No public playlists yet.", action: "" });
   } else if (view === "history") {
     title = "Import history";
-    const imported = catalog.saved
-      .flatMap((id) => songs.get(id) ?? [])
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const imported = [...ownTracks].sort((a, b) => b.created_at.localeCompare(a.created_at));
     rows.push(...imported.map(songRow));
     if (availableOnline && removed.length)
       rows.push(
@@ -693,18 +733,13 @@ function LibraryScreens({ owner }: { owner: string }) {
                   .pop()
                   ?.replace(/[^a-zA-Z0-9_-]/g, "")
               : "",
-            songs: lists[0]!.track_ids.length,
+            songs: ownTracks.length,
             playlists: catalog.lists.filter((l) => l.own).length,
-            minutes: Math.round(
-              lists[0]!.track_ids.reduce((n, id) => n + (songs.get(id)?.duration ?? 0), 0) / 60,
-            ),
+            minutes: Math.round(ownTracks.reduce((n, t) => n + (t.duration ?? 0), 0) / 60),
           }
         : null,
     importForm: view === "import" && !!owner && !blocked,
     importMode: view === "import" ? importMode : "",
-    importDestination: view === "import" ? destination?.id || "" : "",
-    importDestinations:
-      view === "import" ? lists.filter((p) => p.own).map(({ id, name }) => ({ id, name })) : [],
     neighbors: view === "player" ? [neighbor(-1), neighbor(1)] : [],
     canSkip: player.queue.length > 1,
     shuffle: player.shuffle,
@@ -720,7 +755,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           playing: player.playing,
         }
       : null,
-    notice: (view === "import" && importNotice) || player.error || dl.storageError || message,
+    notice:
+      ((view === "import" || view === "pickPlaylist") && importNotice) ||
+      player.error ||
+      dl.storageError ||
+      message,
   };
   const elapsed = Math.floor(player.time);
   useEffect(() => {
@@ -744,6 +783,9 @@ function LibraryScreens({ owner }: { owner: string }) {
     const receive = (links: string[]) => {
       setShared(links);
       if (links.length) {
+        activeChoice.current = null;
+        setChoice(null);
+        setImportNotice("");
         setImportMode("link");
         setStack(["import"]);
       }
@@ -803,6 +845,11 @@ function LibraryScreens({ owner }: { owner: string }) {
         id = idx < 0 ? "" : action.slice(idx + 1);
       const item = songs.get(id);
       const run = async () => {
+        if ((verb === "back" && view === "pickPlaylist") || verb === "tab") {
+          activeChoice.current = null;
+          setChoice(null);
+          setImportNotice("");
+        }
         if (verb === "back") {
           back();
           return;
@@ -884,14 +931,21 @@ function LibraryScreens({ owner }: { owner: string }) {
             cloud.retry();
             return;
           }
-          if (verb === "destination" && lists.some((p) => p.own && p.id === id)) {
-            chooseDestination(id);
-            setImportNotice("");
-            setMessage("");
-            return;
-          }
         }
-        if (["list", "song", "player", "options", "add", "queue", "settings"].includes(verb)) {
+        if (verb === "add" && item && !item.id.startsWith("device-")) {
+          openChoice({ title: item.title, url: item.source_url, trackId: item.id, origin: "song" });
+          return;
+        }
+        if (view === "pickPlaylist" && (verb === "choosePlaylist" || verb === "newDestination")) {
+          if (verb === "newDestination") await saveToPlaylist(null, value.trim());
+          else {
+            const target = lists.find((p) => p.own && p.id === id);
+            if (target && rows.some((r) => r.action === action && !r.disabled))
+              await saveToPlaylist(target);
+          }
+          return;
+        }
+        if (["list", "song", "player", "options", "queue", "settings"].includes(verb)) {
           if (verb === "list") {
             setListFilter("");
             setDeviceOnly(false);
@@ -957,6 +1011,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "restore" && availableOnline && owner && removed.some((t) => t.id === id)) {
+          await setPlaylistOnly(owner, id, false);
           const { error } = await supabase
             .from("tracks")
             .update({ removed: false })
@@ -1102,30 +1157,22 @@ function LibraryScreens({ owner }: { owner: string }) {
           }
           return;
         }
-        if (verb === "saveHit") {
-          const url = picked?.source;
-          if (!url || operation.current) return;
-          operation.current = true;
-          try {
-            await importLink(url, settings.quality);
-            setPreview(null);
-            setStack(["library", "list:saved"]);
-            setListFilter("");
-            setDeviceOnly(false);
-            refresh();
-          } finally {
-            operation.current = false;
-          }
+        if (verb === "saveHit" && view === "catalog" && picked) {
+          openChoice({ title: picked.title, url: picked.source, origin: "catalog" });
           return;
         }
         if (verb === "deleteTrack" && list?.own && item) {
           if (list.id === "saved" && catalog.saved.includes(id)) {
-            const { error } = await supabase
-              .from("tracks")
-              .update({ removed: true })
-              .eq("user_id", owner)
-              .eq("id", id);
-            if (error) throw error;
+            if (lists.some((p) => p.own && p.id !== "saved" && p.track_ids.includes(id))) {
+              await setPlaylistOnly(owner, id, true);
+            } else {
+              const { error } = await supabase
+                .from("tracks")
+                .update({ removed: true })
+                .eq("user_id", owner)
+                .eq("id", id);
+              if (error) throw error;
+            }
           } else if (list.id !== "saved") {
             const { error } = await removeFromPlaylist(list.id, id);
             if (error) throw error;
@@ -1182,25 +1229,27 @@ function LibraryScreens({ owner }: { owner: string }) {
                 : verb === "shared"
                   ? shared.find((link) => link === id)
                   : value;
-          if (!url || !(await saveImport(url)) || !mounted.current) return;
-          if (verb === "savePreview") setPreview((p) => (p?.url === url ? null : p));
-          if (verb === "shared") {
-            window.tikSongFinishShare?.(id);
-            setShared((links) => links.filter((link) => link !== id));
-          }
+          if (!url) return;
+          const hit =
+            verb === "importResult"
+              ? cloud.result?.tracks.find((track) => track.url === url)
+              : null;
+          openChoice({
+            title: hit?.title || (verb === "savePreview" ? preview?.title : "") || url,
+            url,
+            origin: hit
+              ? "soundcloud"
+              : verb === "shared"
+                ? "shared"
+                : verb === "savePreview"
+                  ? "preview"
+                  : "link",
+          });
           return;
-        } else if (
-          verb === "create" ||
-          verb === "createAdd" ||
-          (verb === "createDestination" && view === "import")
-        ) {
+        } else if (verb === "create") {
           if (!value.trim()) return;
           const { error, data } = await createPlaylist(value.trim());
           if (error) throw error;
-          if (verb === "createAdd" && data) {
-            const result = await addToPlaylist(data.id, arg);
-            if (result.error) throw result.error;
-          }
           if (data) {
             setCatalog((c) => ({
               ...c,
@@ -1210,17 +1259,12 @@ function LibraryScreens({ owner }: { owner: string }) {
                   id: data.id,
                   name: value.trim(),
                   own: true,
-                  track_ids: verb === "createAdd" ? [arg] : [],
+                  track_ids: [],
                 },
               ],
             }));
-            if (verb === "createDestination") chooseDestination(data.id);
-            else push("list:" + data.id);
+            push("list:" + data.id);
           }
-        } else if (verb === "into") {
-          const { error } = await addToPlaylist(id, arg);
-          if (error) throw error;
-          back();
         } else if (verb === "unlink") {
           const origin = stack.at(-2)?.split(":")[1];
           if (origin) {

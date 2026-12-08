@@ -977,46 +977,6 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
             }]
           forControlEvents:UIControlEventValueChanged];
       [self add:mode gap:14];
-      NSMutableArray *options = [NSMutableArray array];
-      NSString *chosen = nil;
-      for (NSDictionary *p in m[@"importDestinations"]) {
-        UIAction *option = [UIAction
-            actionWithTitle:p[@"name"]
-                      image:nil
-                 identifier:nil
-                    handler:^(UIAction *a) {
-                      [owner act:[@"destination:" stringByAppendingString:p[@"id"]] value:nil];
-                    }];
-        if ([m[@"importDestination"] isEqual:p[@"id"]]) {
-          option.state = UIMenuElementStateOn;
-          chosen = p[@"name"];
-        }
-        [options addObject:option];
-      }
-      [options addObject:[UIAction actionWithTitle:@"New playlist…"
-                                             image:TSIcon(@"list-plus", 16)
-                                        identifier:nil
-                                           handler:^(UIAction *a) {
-                                             [owner prompt:@"New playlist"
-                                                 placeholder:@"Playlist name"
-                                                      action:@"createDestination"];
-                                           }]];
-      NSString *label =
-          chosen ? [@"Add to: " stringByAppendingString:chosen] : @"Choose a playlist";
-      UIButton *destination = TSButton(label, @"playlist", label, NO);
-      destination.menu = [UIMenu menuWithTitle:@"Add to playlist" children:options];
-      destination.showsMenuAsPrimaryAction = YES;
-      destination.accessibilityHint = @"Choose an existing playlist or create one.";
-      destination.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-      destination.backgroundColor = TSSurface();
-      UIButtonConfiguration *style = destination.configuration;
-      style.contentInsets = NSDirectionalEdgeInsetsMake(4, 14, 4, 14);
-      style.titleLineBreakMode = NSLineBreakByTruncatingTail;
-      destination.configuration = style;
-      destination.enabled = online;
-      TSRound(destination, 15);
-      TSHeight(destination, 44);
-      [self add:destination gap:12];
       if (searching) {
         UITextField *search = [self searchField:@"Search SoundCloud tracks"];
         search.enabled = online;
@@ -1381,8 +1341,6 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     @"canDownload",
     @"importForm",
     @"importMode",
-    @"importDestination",
-    @"importDestinations",
     @"preferences",
     @"email",
     @"personArt",
@@ -1640,7 +1598,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if ([k hasPrefix:@"staff"])
     return TSStaffRowHeight(k, index.row + 1 == [self.model[@"rows"] count]);
   if ([k isEqual:@"saved"]) return 120;
-  if ([k isEqual:@"playlist"]) return 72;
+  if ([k isEqual:@"playlist"] || [k isEqual:@"destination"]) return 72;
   if ([k isEqual:@"section"]) return 53;
   if ([k isEqual:@"hint"]) return 36;
   if ([k isEqual:@"transport"]) return 85;
@@ -1845,7 +1803,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     }
     return cell;
   }
-  BOOL playlist = [kind isEqual:@"playlist"], track = [kind isEqual:@"track"],
+  BOOL destination = [kind isEqual:@"destination"];
+  BOOL playlist = [kind isEqual:@"playlist"] || destination, track = [kind isEqual:@"track"],
        global = [kind isEqual:@"globalSong"];
   if ([kind isEqual:@"follow"]) {
     UIButton *follow = [self pill:title
@@ -1862,6 +1821,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if (person || playlist || track || global || cloudResult || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
+    if (destination && ![r[@"art"] length]) v.image = TSIcon(@"playlist", 20);
     if (global) v.image = TSIcon(@"music-note", 17);
     if (person && ![r[@"art"] length]) v.image = TSIcon(@"user", 22);
     TSRound(v, person ? 24 : playlist ? 14 : 12);
@@ -1928,11 +1888,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
              width:width];
     [line addArrangedSubview:more];
   } else if (cloudResult) {
-    BOOL added = [r[@"inPlaylist"] boolValue];
     UIButton *add =
-        [self icon:added ? @"check-circle" : @"list-plus"
-             label:[(added ? @"Already added: "
-                           : @"Add to selected playlist: ") stringByAppendingString:title]
+        [self icon:@"list-plus"
+             label:[@"Choose playlist for " stringByAppendingString:title]
             action:action
              width:44];
     add.enabled = ![r[@"disabled"] boolValue];

@@ -1,5 +1,6 @@
 import { supabase } from "../integrations/supabase/client";
 import { signTracks, type Track } from "../lib/tracks";
+import { pendingPlaylistOnly, playlistOnlyIds } from "./saved-membership";
 
 export type Collection = {
   id: string;
@@ -39,7 +40,7 @@ async function pages<T>(
 // PostgREST applies the same row-level policies as the website. Only public
 // playlist members and the account's own uploads belong in this catalog.
 export async function fetchCatalog(owner: string): Promise<Catalog> {
-  const [lists, bookmarks, own] = await Promise.all([
+  const [lists, bookmarks, own, playlistOnly] = await Promise.all([
     pages((a, b) =>
       supabase
         .from("playlists")
@@ -66,6 +67,7 @@ export async function fetchCatalog(owner: string): Promise<Catalog> {
         .order("id")
         .range(a, b),
     ),
+    playlistOnlyIds(owner),
   ]);
   const marked = new Set(bookmarks.map((b) => b.playlist_id));
   const membership = new Map<string, string[]>(),
@@ -103,7 +105,9 @@ export async function fetchCatalog(owner: string): Promise<Catalog> {
   const tracks = [...songs.values()];
   const result = {
     tracks,
-    saved: tracks.filter((t) => t.user_id === owner).map((t) => t.id),
+    saved: own
+      .map((t) => t.id)
+      .filter((id) => !playlistOnly.has(id) && !pendingPlaylistOnly(owner, id)),
     lists: lists.map((p) => ({
       id: p.id,
       name: p.name,
