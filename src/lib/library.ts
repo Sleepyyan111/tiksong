@@ -34,8 +34,12 @@ export const profileQuery = queryOptions({
 });
 
 export async function addToPlaylist(playlistId: string, trackId: string) {
-  const { data: u } = await supabase.auth.getUser();
-  return supabase.from("playlist_tracks").upsert({ playlist_id: playlistId, track_id: trackId, user_id: u.user!.id, position: Date.now() / 1000 });
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (!user) return { error: error ?? new Error("Sign in to add a track to a playlist.") };
+  return supabase.from("playlist_tracks").upsert(
+    { playlist_id: playlistId, track_id: trackId, user_id: user.id, position: Date.now() / 1000 },
+    { onConflict: "playlist_id,track_id", ignoreDuplicates: true },
+  );
 }
 export async function removeFromPlaylist(playlistId: string, trackId: string) {
   return supabase.from("playlist_tracks").delete().eq("playlist_id", playlistId).eq("track_id", trackId);

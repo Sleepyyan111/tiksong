@@ -43,7 +43,7 @@ describe("native iPhone library", () => {
       );
     });
     vi.stubGlobal("fetch", fetch);
-    await expect(importLink(url)).resolves.toBe("Added to Saved");
+    await expect(importLink(url)).resolves.toEqual({ id: "song", duplicate: false });
     expect(fetch).toHaveBeenCalledOnce();
   });
 });

@@ -2,7 +2,7 @@
 #import <WebKit/WebKit.h>
 
 @class NativeAudio;
-@interface NativeLibrary : UIViewController <WKScriptMessageHandler>
+@interface NativeLibrary : UIViewController <WKScriptMessageHandler, WKScriptMessageHandlerWithReply>
 @property(nonatomic, weak) WKWebView *engine;
 @property(nonatomic, weak) NativeAudio *audio;
 @property(nonatomic, copy) void (^systemAction)(NSString *, NSString *);

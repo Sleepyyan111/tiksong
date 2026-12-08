@@ -45,6 +45,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic, strong) CAGradientLayer *playerWash;
 @property(nonatomic, copy) NSString *elapsedText, *remainingText;
 @property(nonatomic, strong) NSCache *images, *colors;
+@property(nonatomic, strong) NSURLSession *searchSession;
+@property(nonatomic, strong) NSURLSessionDataTask *soundCloudRequest;
 @property(nonatomic, strong) NSMutableSet *loading;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *offsets;
 @property(nonatomic, strong) NSURL *artDirectory;
@@ -274,6 +276,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (void)queryChanged:(UITextField *)field {
   NSString *page = self.model[@"page"];
   [self act:[page hasPrefix:@"list:"]     ? @"listQuery"
+            : [page isEqual:@"import"]    ? @"cloudQuery"
             : [page isEqual:@"dashboard"] ? @"staffQuery"
             : [page isEqual:@"people"]    ? @"peopleQuery"
                                           : @"query"
@@ -303,6 +306,64 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   [self act:slider.accessibilityIdentifier value:@(slider.value).stringValue];
 }
 
+- (void)userContentController:(WKUserContentController *)controller
+      didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id, NSString *))reply {
+  WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
+  NSString *query = [message.body isKindOfClass:NSString.class] ? message.body : nil;
+  if (!message.frameInfo.mainFrame || ![origin.protocol isEqual:@"https"] ||
+      ![origin.host isEqual:@"tiksong.lovable.app"] || ![self.model[@"owner"] length] ||
+      ![self.model[@"importForm"] boolValue] || ![self.model[@"online"] boolValue] ||
+      ![self.model[@"importMode"] isEqual:@"soundcloud"] || query.length < 2 ||
+      query.length > 120) {
+    reply(nil, @"Open SoundCloud search in Import to find tracks.");
+    return;
+  }
+  [self.soundCloudRequest cancel];
+  if (!self.searchSession) {
+    NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    cfg.HTTPCookieStorage = nil;
+    cfg.URLCredentialStorage = nil;
+    cfg.URLCache = nil;
+    self.searchSession = [NSURLSession sessionWithConfiguration:cfg];
+  }
+  NSURLComponents *url =
+      [NSURLComponents componentsWithString:@"https://m.soundcloud.com/search/sounds"];
+  url.queryItems = @[ [NSURLQueryItem queryItemWithName:@"q" value:query] ];
+  // SoundCloud decodes search parameters as a form, where a literal plus must be escaped.
+  url.percentEncodedQuery = [url.percentEncodedQuery stringByReplacingOccurrencesOfString:@"+"
+                                                                               withString:@"%2B"];
+  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.URL];
+  request.timeoutInterval = 15;
+  [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
+  [request setValue:@"en" forHTTPHeaderField:@"Accept-Language"];
+  self.soundCloudRequest = [self.searchSession
+      dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+          NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+          NSString *main = nil;
+          if (!error && http.statusCode == 200 && [http.URL.host isEqual:@"m.soundcloud.com"] &&
+              [http.MIMEType isEqual:@"text/html"] && data.length <= 2 * 1024 * 1024) {
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            NSRange start = [html rangeOfString:@"<main" options:NSCaseInsensitiveSearch];
+            if (html && start.location != NSNotFound) {
+              NSRange rest = NSMakeRange(start.location, html.length - start.location);
+              NSRange end = [html rangeOfString:@"</main>"
+                                        options:NSCaseInsensitiveSearch
+                                          range:rest];
+              if (end.location != NSNotFound)
+                main = [html substringWithRange:NSMakeRange(start.location,
+                                                            NSMaxRange(end) - start.location)];
+            }
+          }
+          dispatch_async(dispatch_get_main_queue(), ^{
+            reply(main, main                     ? nil
+                        : http.statusCode == 429 ? @"SoundCloud is busy. Try again shortly."
+                                                 : @"Couldn’t load SoundCloud results. Try again.");
+          });
+        }];
+  [self.soundCloudRequest resume];
+}
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)message {
   WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
@@ -902,6 +963,68 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     }
     [self space:16 in:self.head];
     if ([m[@"importForm"] boolValue]) {
+      BOOL searching = [m[@"importMode"] isEqual:@"soundcloud"];
+      UISegmentedControl *mode =
+          [[UISegmentedControl alloc] initWithItems:@[ @"Paste link", @"SoundCloud" ]];
+      mode.selectedSegmentIndex = searching ? 1 : 0;
+      mode.accessibilityLabel = @"Import method";
+      [mode addAction:[UIAction actionWithHandler:^(UIAction *action) {
+              UISegmentedControl *sender = action.sender;
+              [owner.view endEditing:YES];
+              [owner act:sender.selectedSegmentIndex == 1 ? @"importMode:soundcloud"
+                                                          : @"importMode:link"
+                   value:nil];
+            }]
+          forControlEvents:UIControlEventValueChanged];
+      [self add:mode gap:14];
+      NSMutableArray *options = [NSMutableArray array];
+      NSString *chosen = nil;
+      for (NSDictionary *p in m[@"importDestinations"]) {
+        UIAction *option = [UIAction
+            actionWithTitle:p[@"name"]
+                      image:nil
+                 identifier:nil
+                    handler:^(UIAction *a) {
+                      [owner act:[@"destination:" stringByAppendingString:p[@"id"]] value:nil];
+                    }];
+        if ([m[@"importDestination"] isEqual:p[@"id"]]) {
+          option.state = UIMenuElementStateOn;
+          chosen = p[@"name"];
+        }
+        [options addObject:option];
+      }
+      [options addObject:[UIAction actionWithTitle:@"New playlist…"
+                                             image:TSIcon(@"list-plus", 16)
+                                        identifier:nil
+                                           handler:^(UIAction *a) {
+                                             [owner prompt:@"New playlist"
+                                                 placeholder:@"Playlist name"
+                                                      action:@"createDestination"];
+                                           }]];
+      NSString *label =
+          chosen ? [@"Add to: " stringByAppendingString:chosen] : @"Choose a playlist";
+      UIButton *destination = TSButton(label, @"playlist", label, NO);
+      destination.menu = [UIMenu menuWithTitle:@"Add to playlist" children:options];
+      destination.showsMenuAsPrimaryAction = YES;
+      destination.accessibilityHint = @"Choose an existing playlist or create one.";
+      destination.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+      destination.backgroundColor = TSSurface();
+      UIButtonConfiguration *style = destination.configuration;
+      style.contentInsets = NSDirectionalEdgeInsetsMake(4, 14, 4, 14);
+      style.titleLineBreakMode = NSLineBreakByTruncatingTail;
+      destination.configuration = style;
+      destination.enabled = online;
+      TSRound(destination, 15);
+      TSHeight(destination, 44);
+      [self add:destination gap:12];
+      if (searching) {
+        UITextField *search = [self searchField:@"Search SoundCloud tracks"];
+        search.enabled = online;
+        [self add:search gap:0];
+        [self space:12 in:self.head];
+        [self sizeHeader];
+        return;
+      }
       UIStackView *entry = TSStack(NO, 6);
       entry.backgroundColor = TSSurface();
       entry.layoutMarginsRelativeArrangement = YES;
@@ -1257,6 +1380,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     @"canPlay",
     @"canDownload",
     @"importForm",
+    @"importMode",
+    @"importDestination",
+    @"importDestinations",
     @"preferences",
     @"email",
     @"personArt",
@@ -1267,6 +1393,10 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   ];
   NSMutableDictionary *signature = [NSMutableDictionary new];
   for (NSString *k in keys) signature[k] = model[k];
+  if (![model[@"importMode"] isEqual:@"soundcloud"] || ![model[@"online"] boolValue]) {
+    [self.soundCloudRequest cancel];
+    self.soundCloudRequest = nil;
+  }
   // Query changes only replace matching rows. The search field, caret, and scroll gesture survive.
   if ([model[@"page"] isEqual:@"player"]) {
     signature[@"currentDownloaded"] = model[@"currentDownloaded"];
@@ -1728,7 +1858,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     return cell;
   }
   BOOL person = [kind isEqual:@"person"];
-  if (person || playlist || track || global || [kind isEqual:@"preview"]) {
+  BOOL cloudResult = [kind isEqual:@"cloudResult"];
+  if (person || playlist || track || global || cloudResult || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
     if (global) v.image = TSIcon(@"music-note", 17);
@@ -1796,6 +1927,16 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
             action:r[@"more"]
              width:width];
     [line addArrangedSubview:more];
+  } else if (cloudResult) {
+    BOOL added = [r[@"inPlaylist"] boolValue];
+    UIButton *add =
+        [self icon:added ? @"check-circle" : @"list-plus"
+             label:[(added ? @"Already added: "
+                           : @"Add to selected playlist: ") stringByAppendingString:title]
+            action:action
+             width:44];
+    add.enabled = ![r[@"disabled"] boolValue];
+    [line addArrangedSubview:add];
   } else if (r[@"more"])
     [line addArrangedSubview:[self icon:@"dots-three"
                                   label:@"Song options"

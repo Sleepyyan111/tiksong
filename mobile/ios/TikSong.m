@@ -64,6 +64,7 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
         }
     };
     [config.userContentController addScriptMessageHandler:self.library name:@"tikSongLibrary"];
+    [config.userContentController addScriptMessageHandlerWithReply:self.library contentWorld:WKContentWorld.pageWorld name:@"novaSoundCloudSearch"];
     self.audio=[NativeAudio new];
     self.library.audio=self.audio;
     [config.userContentController addScriptMessageHandlerWithReply:self.audio contentWorld:WKContentWorld.pageWorld name:@"tikSongAudio"];

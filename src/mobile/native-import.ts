@@ -54,5 +54,5 @@ export async function importLink(input: string, quality: "high" | "standard" = "
     sc ? { url: sc } : await resolveTikTok(tt!, quality),
   );
   if (!result.id) throw new Error("The import did not finish. Try again.");
-  return result.duplicate ? "Already in Saved" : "Added to Saved";
+  return result;
 }
