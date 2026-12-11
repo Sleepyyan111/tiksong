@@ -61,9 +61,12 @@ static UISwitch *Toggle(NSString *key, NSString *label, NSDictionary *prefs, UIC
   UISwitch *s = [UISwitch new];
   s.onTintColor = accent;
   s.on = [prefs[key] boolValue];
+  s.thumbTintColor = s.on ? TSAccentInk(accent) : nil;
   s.accessibilityLabel = label;
   [s addAction:[UIAction actionWithHandler:^(UIAction *action) {
-       change(key, [(UISwitch *)action.sender isOn] ? @"on" : @"off");
+       UISwitch *toggle = action.sender;
+       toggle.thumbTintColor = toggle.on ? TSAccentInk(accent) : nil;
+       change(key, toggle.on ? @"on" : @"off");
      }]
       forControlEvents:UIControlEventValueChanged];
   return s;
@@ -72,9 +75,12 @@ static UIButton *Pill(NSString *label, BOOL active, UIColor *accent, void (^tap)
   UIButton *b = TSButton(label, nil, label, NO);
   TSRound(b, 14);
   TSHeight(b, 40);
-  b.layer.borderWidth = 1;
+  b.layer.borderWidth = active ? 1.5 : 1;
   b.layer.borderColor = (active ? accent : TSBorder()).CGColor;
-  if (active) b.accessibilityTraits |= UIAccessibilityTraitSelected;
+  if (active) {
+    b.backgroundColor = [accent colorWithAlphaComponent:.10];
+    b.accessibilityTraits |= UIAccessibilityTraitSelected;
+  }
   TSRespond(b, tap);
   return b;
 }
@@ -147,12 +153,14 @@ UIStackView *TSPreferences(NSDictionary *model, UIColor *accent, CGFloat width,
     UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(3, 4, 36, 36)];
     dot.backgroundColor = TSAccentNamed(name);
     dot.layer.cornerRadius = 18;
+    dot.layer.borderColor = [TSText() colorWithAlphaComponent:.28].CGColor;
+    dot.layer.borderWidth = 1;
     dot.userInteractionEnabled = NO;
     [hit addSubview:dot];
     if (selected) {
       UIImageView *check = [[UIImageView alloc] initWithImage:TSIcon(@"check", 18)];
       check.frame = CGRectMake(9, 9, 18, 18);
-      check.tintColor = UIColor.blackColor;
+      check.tintColor = TSAccentInk(dot.backgroundColor);
       [dot addSubview:check];
       hit.accessibilityTraits |= UIAccessibilityTraitSelected;
     }
@@ -220,7 +228,7 @@ UIStackView *TSPreferences(NSDictionary *model, UIColor *accent, CGFloat width,
     slider.maximumValue = 12;
     slider.value = [prefs[@"crossfadeSeconds"] floatValue];
     slider.continuous = NO;
-    slider.minimumTrackTintColor = accent;
+    TSStyleSlider(slider, accent);
     slider.accessibilityLabel = @"Fade length";
     TSWidth(slider, 112);
     [slider addAction:[UIAction actionWithHandler:^(UIAction *action) {

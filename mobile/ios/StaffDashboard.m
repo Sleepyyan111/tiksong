@@ -10,6 +10,19 @@ CGFloat TSStaffRowHeight(NSString *kind, BOOL last) {
   return height + (last ? 20 : 0);
 }
 
+// Retint visible rows in place when a cover arrives or the system theme changes.
+// Replacing the rows would interrupt the username editor.
+void TSUpdateStaffAccent(UITableViewCell *cell, UIColor *accent) {
+  UIView *avatar = [cell.contentView viewWithTag:720];
+  if (!avatar || [avatar.backgroundColor isEqual:accent]) return;
+  avatar.backgroundColor = accent;
+  ((UILabel *)[avatar viewWithTag:721]).textColor = TSAccentInk(accent);
+  UIView *badge = [cell.contentView viewWithTag:722];
+  badge.backgroundColor = [accent colorWithAlphaComponent:.06];
+  badge.tintColor = accent;
+  ((UILabel *)[badge viewWithTag:723]).textColor = accent;
+}
+
 static void TSFillStaffUser(UITableViewCell *cell, NSDictionary *r, UIColor *accent,
                             UIImageView *photo) {
   UIStackView *line = TSStack(NO, 12);
@@ -21,7 +34,7 @@ static void TSFillStaffUser(UITableViewCell *cell, NSDictionary *r, UIColor *acc
   TSRound(line, 12);
   NSString *title = r[@"title"];
   UIView *avatar = [UIView new];
-  avatar.backgroundColor = accent;
+  avatar.tag = 720;
   TSWidth(avatar, 40);
   TSHeight(avatar, 40);
   TSRound(avatar, 20);
@@ -29,7 +42,8 @@ static void TSFillStaffUser(UITableViewCell *cell, NSDictionary *r, UIColor *acc
       title.length ? [[title substringWithRange:[title rangeOfComposedCharacterSequenceAtIndex:0]]
                          uppercaseString]
                    : @"?";
-  UILabel *letter = TSLabel(initial, 16, 700, TSColor(0x16171b));
+  UILabel *letter = TSLabel(initial, 16, 700, TSText());
+  letter.tag = 721;
   letter.textAlignment = NSTextAlignmentCenter;
   TSFill(letter, avatar, UIEdgeInsetsZero);
   if (photo) TSFill(photo, avatar, UIEdgeInsetsZero);
@@ -46,13 +60,14 @@ static void TSFillStaffUser(UITableViewCell *cell, NSDictionary *r, UIColor *acc
     badge.alignment = UIStackViewAlignmentCenter;
     badge.layoutMarginsRelativeArrangement = YES;
     badge.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(2, 8, 2, 8);
-    badge.backgroundColor = [accent colorWithAlphaComponent:.12];
+    badge.tag = 722;
     TSRound(badge, 11);
     UIImageView *icon = [[UIImageView alloc]
         initWithImage:TSIcon([role isEqual:@"owner"] ? @"crown" : @"shield", 12)];
-    icon.tintColor = accent;
     [badge addArrangedSubview:icon];
-    [badge addArrangedSubview:TSLabel(role.uppercaseString, 11, 700, accent)];
+    UILabel *roleLabel = TSLabel(role.uppercaseString, 11, 700, accent);
+    roleLabel.tag = 723;
+    [badge addArrangedSubview:roleLabel];
     [name addArrangedSubview:badge];
   }
   if ([r[@"banned"] boolValue])
@@ -61,6 +76,7 @@ static void TSFillStaffUser(UITableViewCell *cell, NSDictionary *r, UIColor *acc
   [labels addArrangedSubview:name];
   [labels addArrangedSubview:TSLabel(r[@"sub"], 13, 500, TSMuted())];
   [line addArrangedSubview:labels];
+  TSUpdateStaffAccent(cell, accent);
   cell.isAccessibilityElement = YES;
   cell.accessibilityLabel =
       [NSString stringWithFormat:@"%@, %@%@, %@", title, role,

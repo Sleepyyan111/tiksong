@@ -50,6 +50,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic, strong) CAGradientLayer *playerWash;
 @property(nonatomic, copy) NSString *elapsedText, *remainingText;
 @property(nonatomic, strong) NSCache *images, *colors;
+@property(nonatomic, strong) UIColor *accentSource, *resolvedAccent, *settingsAccent;
+@property(nonatomic) UIUserInterfaceStyle accentStyle;
+@property(nonatomic, strong) NSHashTable<UIButton *> *accentButtons;
 @property(nonatomic, strong) NSURLSession *searchSession;
 @property(nonatomic, strong) NSURLSessionDataTask *soundCloudRequest;
 @property(nonatomic, strong) NSMutableSet *loading;
@@ -79,6 +82,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                action:(NSString *)action
               primary:(BOOL)primary {
   UIButton *b = TSButton(title, icon, label, primary);
+  if (primary) TSFillButton(b, [self accent]);
   __weak NativeLibrary *owner = self;
   TSRespond(b, ^{
     [owner act:action value:nil];
@@ -90,7 +94,14 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
   UIColor *color =
       mini && [self.model[@"coverAccent"] boolValue] ? [self.colors objectForKey:mini[@"id"]] : nil;
-  return TSAccentNamed(self.model[@"preferences"][@"accent"]) ?: color ?: TSPrimary();
+  UIColor *source = TSAccentNamed(self.model[@"preferences"][@"accent"]) ?: color ?: TSPrimary();
+  UIUserInterfaceStyle style = self.traitCollection.userInterfaceStyle;
+  if (style != self.accentStyle || ![self.accentSource isEqual:source]) {
+    self.accentStyle = style;
+    self.accentSource = source;
+    self.resolvedAccent = TSContrastAccent(source, self.traitCollection);
+  }
+  return self.resolvedAccent;
 }
 - (UIColor *)playerColor {
   NSString *hex = self.model[@"preferences"][@"playerColor"];
@@ -123,6 +134,11 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   self.images = [NSCache new];
   self.images.countLimit = 100;
   self.colors = [NSCache new];
+  self.accentButtons = [NSHashTable weakObjectsHashTable];
+  [NSNotificationCenter.defaultCenter addObserver:self
+                                        selector:@selector(motionPreferenceChanged:)
+                                            name:UIAccessibilityReduceMotionStatusDidChangeNotification
+                                          object:nil];
   self.loading = [NSMutableSet new];
   self.offsets = [NSMutableDictionary new];
   self.artQueue = dispatch_queue_create("app.tiksong.artwork", DISPATCH_QUEUE_SERIAL);
@@ -278,7 +294,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     self.noticeDetail.textColor = TSMuted();
     self.notice.text = text;
     self.noticeDetail.text = job[@"detail"];
-    self.noticeProgress.trackTintColor = [[self accent] colorWithAlphaComponent:.18];
+    self.noticeProgress.trackTintColor = TSTrackColor();
     if (changed && !job) self.noticeProgress.progress = 0;
     [self.noticeProgress setProgress:job ? [job[@"progress"] floatValue] : 1
                            animated:!reduced];
@@ -522,7 +538,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     if (im) {
       NSURL *file = [self artworkFile:key];
       NSData *bytes = [[NSData alloc] initWithBase64EncodedString:m[@"image"] options:0];
-      NSString *hex = m[@"accent"] ?: m[@"color"];
+      // Keep the original cover color so a theme switch can resolve it again offline.
+      NSString *hex = m[@"color"] ?: m[@"accent"];
       if (file && bytes)
         dispatch_async(self.artQueue, ^{
           [bytes writeToURL:file options:NSDataWritingAtomic error:nil];
@@ -626,39 +643,116 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   return v;
 }
 
+- (void)motionPreferenceChanged:(NSNotification *)notification {
+  for (UITableViewCell *cell in self.table.visibleCells)
+    [self updateTrackIn:cell.contentView accent:[self accent]];
+}
+- (void)updateTrackIn:(UIView *)content accent:(UIColor *)color {
+  UILabel *title = (UILabel *)[content viewWithTag:713];
+  if (!title) return;
+  UIView *cover = [content viewWithTag:714];
+  UIView *badge = [cover viewWithTag:715];
+  NSDictionary *mini = [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
+  BOOL active = [title.accessibilityIdentifier isEqual:mini[@"id"]];
+  BOOL playing = [mini[@"playing"] boolValue];
+  if (!active) {
+    if (badge) {
+      [badge removeFromSuperview];
+      title.textColor = TSText();
+      title.font = TSFont(15, 620);
+      title.accessibilityValue = nil;
+    }
+    return;
+  }
+  title.textColor = color;
+  title.accessibilityValue = playing ? @"Playing" : @"Paused";
+  // White titles can be indistinguishable from their neighbors. Keep a second,
+  // non-color cue inside the artwork without taking space from the song name.
+  if (!badge) {
+    title.font = TSFont(15, 770);
+    badge = [[UIView alloc] initWithFrame:CGRectMake(25, 25, 20, 20)];
+    badge.tag = 715;
+    badge.layer.cornerRadius = 10;
+    badge.layer.borderWidth = 1;
+    badge.userInteractionEnabled = NO;
+    [cover addSubview:badge];
+    for (int i = 0; i < 3; i++) {
+      CGFloat h = i == 1 ? 11 : (i == 0 ? 6 : 8);
+      UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(5 + 4 * i, 10 - h / 2, 2, h)];
+      bar.layer.cornerRadius = 1;
+      [badge addSubview:bar];
+    }
+  }
+  UIColor *ink = TSAccentInk(color);
+  badge.backgroundColor = color;
+  badge.layer.borderColor = ink.CGColor;
+  NSUInteger i = 0;
+  for (UIView *bar in badge.subviews) {
+    bar.backgroundColor = ink;
+    if (!playing || UIAccessibilityIsReduceMotionEnabled()) {
+      [bar.layer removeAnimationForKey:@"meter"];
+    } else if (![bar.layer animationForKey:@"meter"]) {
+      CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
+      pulse.fromValue = @1;
+      pulse.toValue = @.36;
+      pulse.duration = .30 + .08 * i;
+      pulse.autoreverses = YES;
+      pulse.repeatCount = HUGE_VALF;
+      [bar.layer addAnimation:pulse forKey:@"meter"];
+    }
+    i++;
+  }
+}
 - (void)tintHeader {
   UIColor *color = [self accent];
+  if (self.settingsAccent && ![self.settingsAccent isEqual:color] &&
+      [self.model[@"page"] isEqual:@"settings"] && ![self.model[@"blocked"] boolValue])
+    [self buildHeader];
   UIColor *wash = [self playerColor];
   self.dockGlass.wash = wash;
   self.playerWash.hidden = ![self.model[@"page"] isEqual:@"player"];
   CGFloat amount =
       [self.model[@"preferences"][@"playerColor"] isKindOfClass:NSString.class] ? .32 : .15;
+  CGFloat saturation = 0;
+  [wash getHue:nil saturation:&saturation brightness:nil alpha:nil];
+  if (saturation < .12) amount = MIN(amount, .10);
   self.playerWash.colors = @[
     (id)[wash colorWithAlphaComponent:amount].CGColor, (id)[wash colorWithAlphaComponent:0].CGColor
   ];
   self.playerWash.endPoint = CGPointMake(.5, .82);
-  self.volumeSlider.minimumTrackTintColor = color;
+  TSStyleSlider(self.volumeSlider, color);
   for (UIButton *tab in self.tabs.arrangedSubviews) {
     UIButtonConfiguration *c = tab.configuration;
     c.baseForegroundColor =
-        [tab.accessibilityIdentifier isEqual:self.model[@"tab"]] ? color : TSMuted();
+        (tab.accessibilityTraits & UIAccessibilityTraitSelected) ? color : TSMuted();
     tab.configuration = c;
   }
+  for (UIButton *button in self.accentButtons) {
+    UIButtonConfiguration *config = button.configuration;
+    if ([config.baseForegroundColor isEqual:color]) continue;
+    config.baseForegroundColor = color;
+    button.configuration = config;
+    [button viewWithTag:716].backgroundColor = color;
+  }
   self.indicator.backgroundColor = color;
+  self.content.tintColor = color;
   self.progress.progressTintColor = color;
   self.noticeProgress.progressTintColor = color;
-  NSDictionary *mini = [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
+  BOOL dashboard = [self.model[@"page"] isEqual:@"dashboard"];
   for (UITableViewCell *cell in self.table.visibleCells) {
-    UILabel *track = (UILabel *)[cell.contentView viewWithTag:713];
-    if (track) track.textColor = [track.accessibilityIdentifier isEqual:mini[@"id"]] ? color : TSText();
+    if (dashboard)
+      TSUpdateStaffAccent(cell, color);
+    else
+      [self updateTrackIn:cell.contentView accent:color];
   }
-  self.seek.minimumTrackTintColor = color;
-  // The charcoal canvas stays constant. Only the controls and featured surfaces follow the cover.
+  TSStyleSlider(self.seek, color);
   for (UIView *root in @[ self.header ?: [UIView new], self.dock, self.table ]) {
-    UIView *primary = [root viewWithTag:710];
-    if (primary) primary.backgroundColor = color;
+    TSFillButton((UIButton *)[root viewWithTag:710], color);
     UIView *tile = [root viewWithTag:711];
-    if (tile) tile.backgroundColor = color;
+    if (tile) {
+      tile.backgroundColor = color;
+      tile.tintColor = TSAccentInk(color);
+    }
     UIView *feature = [root viewWithTag:712];
     if ([feature isKindOfClass:TSSurfaceView.class]) ((TSSurfaceView *)feature).accent = color;
   }
@@ -679,7 +773,6 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   UITextField *f = [UITextField new];
   f.font = TSFont(14, 500);
   f.textColor = TSText();
-  f.tintColor = [self accent];
   f.backgroundColor = TSSurface();
   TSRound(f, 16);
   f.placeholder = placeholder;
@@ -718,9 +811,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
            primary:(BOOL)primary {
   UIButton *b = [self control:title icon:icon label:label action:action primary:primary];
   TSRound(b, 17);
-  b.backgroundColor = primary ? [self accent] : TSSurface();
+  if (!primary) b.backgroundColor = TSSurface();
   TSHeight(b, 44);
-  if (primary) b.tag = 710;
   return b;
 }
 - (void)prompt:(NSString *)title placeholder:(NSString *)hint action:(NSString *)action {
@@ -859,9 +951,10 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     return;
   }
   if ([page isEqual:@"settings"] && ![m[@"blocked"] boolValue]) {
+    self.settingsAccent = [self accent];
     [self add:[self label:@"PREFERENCES" size:11 weight:700 muted:YES] gap:4];
     [self add:[self label:@"Settings" size:34 weight:750 muted:NO] gap:20];
-    [self add:TSPreferences(m, [self accent], self.table.bounds.size.width - 40,
+    [self add:TSPreferences(m, self.settingsAccent, self.table.bounds.size.width - 40,
                             ^(NSString *key, NSString *value) {
                               if ([key isEqual:@"picker"]) {
                                 UIColorPickerViewController *picker =
@@ -956,6 +1049,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
           primary:NO];
       UIButtonConfiguration *c = device.configuration;
       c.baseForegroundColor = [m[@"deviceOnly"] boolValue] ? [self accent] : TSMuted();
+      if ([m[@"deviceOnly"] boolValue]) [self.accentButtons addObject:device];
       device.configuration = c;
       TSHeight(device, 44);
       [line2 addArrangedSubview:device];
@@ -1057,6 +1151,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       c.image = TSIcon(saved ? @"check-circle" : @"arrow-circle-down", 21);
       c.showsActivityIndicator = downloading;
       c.baseForegroundColor = [self accent];
+      [self.accentButtons addObject:download];
       download.configuration = c;
       TSWidth(download, 44);
       TSHeight(download, 44);
@@ -1180,11 +1275,11 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     badge.alignment = UIStackViewAlignmentCenter;
     badge.layoutMarginsRelativeArrangement = YES;
     badge.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(2, 8, 2, 8);
-    badge.backgroundColor = TSColor(0x353639);
+    badge.backgroundColor = TSSurface();
     TSRound(badge, 10);
     UIImageView *symbol = [[UIImageView alloc]
         initWithImage:TSIcon([role isEqual:@"owner"] ? @"crown" : @"shield", 12)];
-    symbol.tintColor = TSPrimary();
+    symbol.tintColor = TSText();
     [badge addArrangedSubview:symbol];
     [badge addArrangedSubview:[self label:role.uppercaseString size:11 weight:700 muted:NO]];
     [identity addArrangedSubview:badge];
@@ -1244,7 +1339,6 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   UIButton *save = TSButton(@"Save", nil, @"Save profile", YES);
   TSHeight(save, 44);
   TSRound(save, 16);
-  save.tag = 710;
   save.enabled = online;
   TSRespond(save, ^{
     [owner.view endEditing:YES];
@@ -1689,7 +1783,6 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   UIButtonConfiguration *playConfig = play.configuration;
   playConfig.image = TSIcon([mini[@"playing"] boolValue] ? @"pause" : @"play", 22);
   play.configuration = playConfig;
-  play.tag = 710;
   TSRound(play, 22);
   TSWidth(play, 44);
   TSHeight(play, 44);
@@ -1706,7 +1799,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   TSHeight(next, 44);
   [line addArrangedSubview:next];
   self.progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-  self.progress.trackTintColor = [UIColor.whiteColor colorWithAlphaComponent:.10];
+  self.progress.trackTintColor = TSTrackColor();
   self.progress.progress = self.position;
   self.progress.translatesAutoresizingMaskIntoConstraints = NO;
   [self.dock addSubview:self.progress];
@@ -1794,7 +1887,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   TSFill(line, card, UIEdgeInsetsMake(10, 18, 10, 20));
   UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(@"books", 22)];
   icon.contentMode = UIViewContentModeCenter;
-  icon.tintColor = TSColor(0x181a20);
+  icon.tintColor = TSAccentInk([self accent]);
   icon.backgroundColor = [self accent];
   icon.tag = 711;
   TSRound(icon, 11);
@@ -1905,14 +1998,22 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       TSWidth(b, i == 2 ? 64 : 44);
       if (i == 2) {
         TSRound(b, 32);
-        b.tag = 710;
-        b.backgroundColor = [self accent];
       } else if (i == 0 || i == 4) {
         UIButtonConfiguration *c = b.configuration;
         BOOL lit =
             i == 0 ? [self.model[@"shuffle"] boolValue] : ![self.model[@"repeat"] isEqual:@"off"];
         c.baseForegroundColor = lit ? [self accent] : TSMuted();
         b.configuration = c;
+        if (lit) {
+          b.accessibilityTraits |= UIAccessibilityTraitSelected;
+          UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(20, 37, 4, 4)];
+          dot.tag = 716;
+          dot.layer.cornerRadius = 2;
+          dot.backgroundColor = [self accent];
+          dot.userInteractionEnabled = NO;
+          [b addSubview:dot];
+          [self.accentButtons addObject:b];
+        }
       }
       [line addArrangedSubview:b];
     }
@@ -1921,8 +2022,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if ([kind isEqual:@"slider"]) {
     BOOL seek = [action isEqual:@"seek"], volume = [action isEqual:@"volume"];
     UISlider *slider = [UISlider new];
-    slider.minimumTrackTintColor = [self accent];
-    slider.maximumTrackTintColor = TSColor(0x404145);
+    TSStyleSlider(slider, [self accent]);
     slider.accessibilityLabel = title;
     slider.accessibilityIdentifier = action;
     slider.continuous = volume;
@@ -1977,6 +2077,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   }
   if (person || playlist || track || global || cloudResult || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
+    if (track) v.tag = 714;
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
     if (destination && ![r[@"art"] length]) v.image = TSIcon(@"playlist", 20);
     if (global) v.image = TSIcon(@"music-note", 17);
@@ -1994,15 +2095,13 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if (track) {
     name.tag = 713;
     name.accessibilityIdentifier = r[@"art"];
-    NSDictionary *mini = [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
-    if ([r[@"art"] isEqual:mini[@"id"]]) name.textColor = [self accent];
   }
   UIStackView *titleLine = TSStack(NO, 5);
   titleLine.alignment = UIStackViewAlignmentCenter;
   [titleLine addArrangedSubview:name];
   if ([r[@"isPublic"] boolValue]) {
     UIImageView *globe = [[UIImageView alloc] initWithImage:TSIcon(@"globe", 12)];
-    globe.tintColor = TSPrimary();
+    globe.tintColor = TSMuted();
     TSWidth(globe, 13);
     [titleLine addArrangedSubview:globe];
     [titleLine addArrangedSubview:[UIView new]];
@@ -2011,6 +2110,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if ([r[@"sub"] length])
     [titles addArrangedSubview:[self label:r[@"sub"] size:13 weight:500 muted:YES]];
   [line addArrangedSubview:titles];
+  if (track) [self updateTrackIn:cell.contentView accent:[self accent]];
   [titles setContentCompressionResistancePriority:200 forAxis:UILayoutConstraintAxisHorizontal];
   titles.alpha = [r[@"disabled"] boolValue] ? .4 : 1;
   BOOL downloading = [r[@"downloading"] boolValue];
@@ -2041,6 +2141,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       UIButtonConfiguration *cfg = download.configuration;
       cfg.showsActivityIndicator = YES;
       cfg.baseForegroundColor = [self accent];
+      [self.accentButtons addObject:download];
       download.configuration = cfg;
     }
     download.enabled = online || cached || downloading;

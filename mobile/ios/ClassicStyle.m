@@ -1,4 +1,5 @@
 #import "ClassicStyle.h"
+#import "AccentContrast.h"
 #import <CoreText/CoreText.h>
 
 UIColor *TSColor(unsigned rgb) {
@@ -32,6 +33,47 @@ UIColor *TSMuted(void) { return TSPair(0xa4a7b0, 0x60636c); }
 UIColor *TSPrimary(void) { return TSPair(0xe1e5eb, 0xadb8c6); }
 UIColor *TSBorder(void) { return TSPair(0x3a3b40, 0xcacbd0); }
 UIColor *TSChrome(void) { return TSPair(0x101114, 0xf1f1f4); }
+UIColor *TSTrackColor(void) { return TSPair(0x484a50, 0xbec1c9); }
+
+static unsigned TSRGBValue(UIColor *color) {
+  CGFloat r = 0, g = 0, b = 0;
+  [color getRed:&r green:&g blue:&b alpha:nil];
+  return ((unsigned)lround(r * 255) << 16) | ((unsigned)lround(g * 255) << 8) |
+         (unsigned)lround(b * 255);
+}
+
+UIColor *TSContrastAccent(UIColor *source, UITraitCollection *traits) {
+  unsigned rgb = TSRGBValue([source resolvedColorWithTraitCollection:traits]);
+  return TSColor(TSReadableAccent(rgb, traits.userInterfaceStyle == UIUserInterfaceStyleLight));
+}
+UIColor *TSAccentInk(UIColor *color) {
+  return TSColor(TSAccentInkRGB(TSRGBValue(color)));
+}
+void TSFillButton(UIButton *button, UIColor *accent) {
+  if (!button || [button.backgroundColor isEqual:accent]) return;
+  button.backgroundColor = accent;
+  UIButtonConfiguration *configuration = button.configuration;
+  configuration.baseForegroundColor = TSAccentInk(accent);
+  button.configuration = configuration;
+}
+void TSStyleSlider(UISlider *slider, UIColor *accent) {
+  if (!slider || [slider.minimumTrackTintColor isEqual:accent]) return;
+  slider.minimumTrackTintColor = accent;
+  slider.maximumTrackTintColor = TSTrackColor();
+  // A two-tone thumb keeps its edge visible even on a fully filled silver rail.
+  UIGraphicsImageRenderer *renderer =
+      [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(20, 20)];
+  UIImage *thumb = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [accent setFill];
+    CGContextFillEllipseInRect(context.CGContext, CGRectMake(0, 0, 20, 20));
+    [TSAccentInk(accent) setFill];
+    CGContextFillEllipseInRect(context.CGContext, CGRectMake(2, 2, 16, 16));
+    [accent setFill];
+    CGContextFillEllipseInRect(context.CGContext, CGRectMake(4, 4, 12, 12));
+  }];
+  [slider setThumbImage:thumb forState:UIControlStateNormal];
+  [slider setThumbImage:thumb forState:UIControlStateHighlighted];
+}
 UIColor *TSAccentNamed(NSString *name) {
   NSDictionary *colors = @{
     @"coral" : @0xfb5654,
@@ -142,10 +184,11 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
         [[NSAttributedString alloc] initWithString:text
                                         attributes:@{NSFontAttributeName : TSFont(14, 650)}];
   if (symbol) c.image = TSIcon(symbol, 16);
-  c.baseForegroundColor = primary ? TSColor(0x181a20) : TSText();
+  c.baseForegroundColor = primary ? TSAccentInk(TSPrimary()) : TSText();
   button.configuration = c;
   button.accessibilityLabel = label ?: text;
   button.backgroundColor = primary ? TSPrimary() : UIColor.clearColor;
+  if (primary) button.tag = 710;
   return button;
 }
 @implementation TSGlass {
@@ -177,8 +220,11 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
 }
 - (void)updateSheen {
   UIColor *tint = _wash ?: TSText();
+  BOOL neutral = _wash && TSNeutral(TSRGBValue(_wash));
+  self.contentView.backgroundColor = _wash ? [TSBackground() colorWithAlphaComponent:neutral ? .65 : .38]
+                                          : UIColor.clearColor;
   _sheen.colors = @[
-    (id)[tint colorWithAlphaComponent:_wash ? .18 : .065].CGColor,
+    (id)[tint colorWithAlphaComponent:neutral ? .075 : _wash ? .18 : .065].CGColor,
     (id)[tint colorWithAlphaComponent:.025].CGColor
   ];
 }

@@ -3,6 +3,11 @@
 UIColor *TSColor(unsigned rgb);
 void TSSetPreferences(NSDictionary *preferences);
 UIColor *TSAccentNamed(NSString *name);
+UIColor *TSContrastAccent(UIColor *source, UITraitCollection *traits);
+UIColor *TSAccentInk(UIColor *color);
+UIColor *TSTrackColor(void);
+void TSFillButton(UIButton *button, UIColor *accent);
+void TSStyleSlider(UISlider *slider, UIColor *accent);
 UIColor *TSBorder(void);
 UIColor *TSChrome(void);
 UIColor *TSBackground(void);
