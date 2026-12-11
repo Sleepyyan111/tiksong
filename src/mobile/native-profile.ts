@@ -33,21 +33,23 @@ export async function saveProfile(owner: string, input: string) {
   const username = f.username.trim().toLowerCase();
   if (username && !/^[a-z0-9_.]{3,24}$/.test(username))
     throw new Error("Use 3–24 letters, numbers, underscores or periods for your username.");
-  const { error } = await supabase
-    .from("profiles")
-    .upsert({
-      id: owner,
-      username: username || null,
-      display_name: f.display_name.trim().slice(0, 50) || null,
-      bio: f.bio.trim().slice(0, 160) || null,
-    });
+  const { error } = await supabase.from("profiles").upsert({
+    id: owner,
+    username: username || null,
+    display_name: f.display_name.trim().slice(0, 50) || null,
+    bio: f.bio.trim().slice(0, 160) || null,
+  });
   if (error) throw new Error(error.code === "23505" ? "That username is taken." : error.message);
 }
 
-export async function savePhoto(jpeg: string) {
+export function photoFile(jpeg: string) {
   const binary = atob(jpeg);
   if (!binary.length || binary.length > 5 * 1024 * 1024) throw new Error("Choose a smaller photo.");
   const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  const { error } = await uploadAvatar(new File([bytes], "avatar.jpg", { type: "image/jpeg" }));
+  return new File([bytes], "photo.jpg", { type: "image/jpeg" });
+}
+
+export async function savePhoto(jpeg: string) {
+  const { error } = await uploadAvatar(photoFile(jpeg));
   if (error) throw error;
 }

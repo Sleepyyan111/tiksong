@@ -30,6 +30,11 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic, strong) NSDictionary *model, *headerKey;
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) UILabel *notice, *elapsed, *remaining;
+@property(nonatomic, strong) UILabel *noticeDetail;
+@property(nonatomic, strong) UIView *banner;
+@property(nonatomic, strong) NSLayoutConstraint *bannerHeight;
+@property(nonatomic, strong) UIProgressView *noticeProgress;
+@property(nonatomic, weak) UIButton *playlistPlay, *playlistDownload;
 @property(nonatomic, strong) UITextField *search, *displayName, *username, *linkField;
 @property(nonatomic, strong) UITextView *bio;
 @property(nonatomic, strong) UIStackView *tabs, *chrome, *content, *head;
@@ -56,7 +61,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 @property(nonatomic, weak) UIView *coverFrame;
 @property(nonatomic) NSInteger skipDirection;
 @property(nonatomic) NSUInteger swipeGeneration;
-@property(nonatomic, copy) NSString *photoOwner, *draftLink;
+@property(nonatomic, copy) NSString *photoOwner, *photoAction, *draftLink;
 @property(nonatomic, copy) NSString *staffDraft, *staffOriginalName, *revealStaff;
 @end
 @implementation NativeLibrary
@@ -160,12 +165,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   self.dashboardBack.enabled = NO;
   [self.table addGestureRecognizer:self.dashboardBack];
   self.table.estimatedRowHeight = 64;
+  [self buildBanner];
   [self.content addArrangedSubview:self.table];
-  self.notice = TSLabel(nil, 12, 600, TSMuted());
-  self.notice.textAlignment = NSTextAlignmentCenter;
-  self.notice.numberOfLines = 2;
-  [self.content addArrangedSubview:self.notice];
-  self.notice.hidden = YES;
   self.chrome = TSStack(YES, 0);
   self.chrome.hidden = YES;
   self.chrome.backgroundColor = TSColor(0x101114);
@@ -224,6 +225,77 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   self.dock.layer.borderWidth = 1;
   self.dock.layer.borderColor = TSColor(0x48494d).CGColor;
   TSFill(self.dock, self.dockSpace, UIEdgeInsetsZero);
+}
+- (void)buildBanner {
+  UIView *slot = [UIView new];
+  slot.clipsToBounds = YES;
+  [self.content addArrangedSubview:slot];
+  self.bannerHeight = [slot.heightAnchor constraintEqualToConstant:0];
+  self.bannerHeight.active = YES;
+  self.banner = [UIView new];
+  self.banner.translatesAutoresizingMaskIntoConstraints = NO;
+  self.banner.alpha = 0;
+  TSRound(self.banner, 14);
+  [slot addSubview:self.banner];
+  [TSGlass behind:self.banner];
+  [NSLayoutConstraint activateConstraints:@[
+    [self.banner.leadingAnchor constraintEqualToAnchor:slot.leadingAnchor constant:12],
+    [self.banner.trailingAnchor constraintEqualToAnchor:slot.trailingAnchor constant:-12],
+    [self.banner.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor constant:-4],
+    [self.banner.heightAnchor constraintEqualToConstant:48]
+  ]];
+  UIStackView *labels = TSStack(NO, 8);
+  labels.alignment = UIStackViewAlignmentCenter;
+  self.notice = TSLabel(nil, 13, 650, TSText());
+  self.notice.numberOfLines = 2;
+  self.noticeDetail = TSLabel(nil, 12, 600, TSMuted());
+  [self.noticeDetail setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                    forAxis:UILayoutConstraintAxisHorizontal];
+  [labels addArrangedSubview:self.notice];
+  [labels addArrangedSubview:self.noticeDetail];
+  TSFill(labels, self.banner, UIEdgeInsetsMake(4, 14, 10, 14));
+  self.noticeProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+  self.noticeProgress.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.banner addSubview:self.noticeProgress];
+  [NSLayoutConstraint activateConstraints:@[
+    [self.noticeProgress.leadingAnchor constraintEqualToAnchor:self.banner.leadingAnchor constant:14],
+    [self.noticeProgress.trailingAnchor constraintEqualToAnchor:self.banner.trailingAnchor constant:-14],
+    [self.noticeProgress.bottomAnchor constraintEqualToAnchor:self.banner.bottomAnchor constant:-6]
+  ]];
+}
+- (void)updateBanner {
+  NSDictionary *m = self.model;
+  NSDictionary *job = [m[@"transfer"] isKindOfClass:NSDictionary.class] ? m[@"transfer"] : nil;
+  NSString *text = m[@"notice"];
+  if (!text.length) text = job[@"text"];
+  if (!text.length && [m[@"offline"] boolValue] && ![m[@"page"] isEqual:@"dashboard"])
+    text = @"You’re offline";
+  BOOL visible = text.length > 0, wasVisible = self.bannerHeight.constant > 0;
+  BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
+  if (visible) {
+    BOOL changed = ![self.notice.text isEqual:text];
+    self.notice.textColor = TSText();
+    self.noticeDetail.textColor = TSMuted();
+    self.notice.text = text;
+    self.noticeDetail.text = job[@"detail"];
+    self.noticeProgress.trackTintColor = [[self accent] colorWithAlphaComponent:.18];
+    if (changed && !job) self.noticeProgress.progress = 0;
+    [self.noticeProgress setProgress:job ? [job[@"progress"] floatValue] : 1
+                           animated:!reduced];
+    if (changed && UIAccessibilityIsVoiceOverRunning())
+      UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
+  }
+  if (visible == wasVisible) return;
+  self.bannerHeight.constant = visible ? 56 : 0;
+  [UIView animateWithDuration:reduced ? 0 : .28
+                        delay:0
+                      options:UIViewAnimationOptionBeginFromCurrentState |
+                              UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+                   animations:^{
+                     self.banner.alpha = visible ? 1 : 0;
+                     [self.view layoutIfNeeded];
+                   }
+                   completion:nil];
 }
 - (void)viewDidLayoutSubviews {
   [super viewDidLayoutSubviews];
@@ -574,6 +646,12 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   }
   self.indicator.backgroundColor = color;
   self.progress.progressTintColor = color;
+  self.noticeProgress.progressTintColor = color;
+  NSDictionary *mini = [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
+  for (UITableViewCell *cell in self.table.visibleCells) {
+    UILabel *track = (UILabel *)[cell.contentView viewWithTag:713];
+    if (track) track.textColor = [track.accessibilityIdentifier isEqual:mini[@"id"]] ? color : TSText();
+  }
   self.seek.minimumTrackTintColor = color;
   // The charcoal canvas stays constant. Only the controls and featured surfaces follow the cover.
   for (UIView *root in @[ self.header ?: [UIView new], self.dock, self.table ]) {
@@ -646,20 +724,25 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   return b;
 }
 - (void)prompt:(NSString *)title placeholder:(NSString *)hint action:(NSString *)action {
+  NSString *page = self.model[@"page"], *scope = self.model[@"owner"];
+  BOOL rename = [action hasPrefix:@"rename:"];
   UIAlertController *a = [UIAlertController alertControllerWithTitle:title
                                                              message:nil
                                                       preferredStyle:UIAlertControllerStyleAlert];
   [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
     f.placeholder = hint;
+    if (rename) f.text = self.model[@"title"];
   }];
   [a addAction:[UIAlertAction actionWithTitle:@"Cancel"
                                         style:UIAlertActionStyleCancel
                                       handler:nil]];
   __weak NativeLibrary *owner = self;
-  [a addAction:[UIAlertAction actionWithTitle:@"Continue"
+  [a addAction:[UIAlertAction actionWithTitle:rename ? @"Save" : @"Continue"
                                         style:UIAlertActionStyleDefault
                                       handler:^(UIAlertAction *item) {
-                                        [owner act:action value:a.textFields.firstObject.text];
+                                        if ([owner.model[@"page"] isEqual:page] &&
+                                            [owner.model[@"owner"] isEqual:scope])
+                                          [owner act:action value:a.textFields.firstObject.text];
                                       }]];
   [self presentViewController:a animated:YES completion:nil];
 }
@@ -732,6 +815,13 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     TSHeight(back, 42);
     [nav addArrangedSubview:back];
     [nav addArrangedSubview:[UIView new]];
+    if (list && [m[@"editAction"] length]) {
+      UIButton *edit = [self control:@"Edit" icon:@"pencil" label:@"Edit playlist"
+                              action:m[@"editAction"] primary:NO];
+      edit.enabled = online;
+      TSHeight(edit, 44);
+      [nav addArrangedSubview:edit];
+    }
     if (player) {
       UILabel *caption = [self label:@"PLAYING FROM SONG" size:11 weight:650 muted:YES];
       caption.textAlignment = NSTextAlignmentCenter;
@@ -793,10 +883,36 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [self sizeHeader];
     return;
   }
+  if ([page hasPrefix:@"options:"] && ![m[@"blocked"] boolValue]) {
+    UIStackView *summary = TSStack(NO, 16);
+    summary.alignment = UIStackViewAlignmentCenter;
+    UIImageView *picture = [self art:m[@"playlistArt"] large:YES];
+    TSWidth(picture, 88);
+    TSHeight(picture, 88);
+    TSRound(picture, 17);
+    [summary addArrangedSubview:picture];
+    UIStackView *labels = TSStack(YES, 4);
+    UILabel *name = [self label:title size:25 weight:750 muted:NO];
+    name.numberOfLines = 2;
+    [labels addArrangedSubview:name];
+    [labels addArrangedSubview:[self label:m[@"subtitle"] size:13 weight:500 muted:YES]];
+    [summary addArrangedSubview:labels];
+    [self add:summary gap:0];
+    [self space:20 in:self.head];
+    [self sizeHeader];
+    return;
+  }
   if (library || list) {
     [self add:[self label:library ? @"LIBRARY" : @"PLAYLIST" size:11 weight:650 muted:YES] gap:4];
     UIStackView *line = TSStack(NO, 8);
     line.alignment = UIStackViewAlignmentCenter;
+    if (list && [m[@"playlistArt"] length]) {
+      UIImageView *picture = [self art:m[@"playlistArt"] large:NO];
+      TSWidth(picture, 44);
+      TSHeight(picture, 44);
+      TSRound(picture, 11);
+      [line addArrangedSubview:picture];
+    }
     UILabel *name = [self label:title size:library ? 34 : 32 weight:750 muted:NO];
     [name setContentCompressionResistancePriority:740 forAxis:UILayoutConstraintAxisHorizontal];
     [line addArrangedSubview:name];
@@ -862,10 +978,12 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                          primary:NO];
       UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[ play, save, mix ]];
       controls.spacing = 8;
+      self.playlistPlay = play;
+      self.playlistDownload = save;
+      [self updatePlaylistControls];
       TSWidth(save, 44);
       [play.widthAnchor constraintEqualToAnchor:mix.widthAnchor].active = YES;
       play.enabled = mix.enabled = [m[@"canPlay"] boolValue];
-      save.enabled = [m[@"canDownload"] boolValue];
       [self add:controls gap:16];
     }
     [self add:[self searchField:library ? @"Search songs, artists and playlists"
@@ -925,16 +1043,19 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     trackLine.alignment = UIStackViewAlignmentCenter;
     [trackLine addArrangedSubview:details];
     if (player && first.length &&
-        ([m[@"currentDownloaded"] boolValue] || [m[@"currentDownloadable"] boolValue])) {
+        ([m[@"currentDownloaded"] boolValue] || [m[@"currentDownloadable"] boolValue] ||
+         [m[@"currentDownloading"] boolValue])) {
       BOOL saved = [m[@"currentDownloaded"] boolValue];
+      BOOL downloading = [m[@"currentDownloading"] boolValue];
       UIButton *download =
           [self control:nil
                    icon:saved ? @"check-circle" : @"arrow-circle-down"
-                  label:saved ? @"Download options" : @"Download song"
-                 action:[(saved ? @"song:" : @"download:") stringByAppendingString:first]
+                  label:downloading ? @"Cancel download" : saved ? @"Download options" : @"Download song"
+                 action:[(downloading ? @"cancel:" : saved ? @"song:" : @"download:") stringByAppendingString:first]
                 primary:NO];
       UIButtonConfiguration *c = download.configuration;
       c.image = TSIcon(saved ? @"check-circle" : @"arrow-circle-down", 21);
+      c.showsActivityIndicator = downloading;
       c.baseForegroundColor = [self accent];
       download.configuration = c;
       TSWidth(download, 44);
@@ -1047,7 +1168,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   camera.layer.borderColor = TSBackground().CGColor;
   camera.enabled = online;
   TSRespond(camera, ^{
-    [owner pickPhoto];
+    [owner pickPhoto:@"photo"];
   });
   [photo addSubview:camera];
   [identity addArrangedSubview:photo];
@@ -1154,8 +1275,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     self.staffPreview = nil;
   }
 }
-- (void)pickPhoto {
+- (void)pickPhoto:(NSString *)action {
   self.photoOwner = self.model[@"owner"];
+  self.photoAction = action;
   PHPickerConfiguration *config = [PHPickerConfiguration new];
   config.filter = PHPickerFilter.imagesFilter;
   config.selectionLimit = 1;
@@ -1168,7 +1290,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   [picker dismissViewControllerAnimated:YES completion:nil];
   NSItemProvider *provider = results.firstObject.itemProvider;
   if (![provider canLoadObjectOfClass:UIImage.class]) return;
-  NSString *scope = self.photoOwner;
+  NSString *scope = self.photoOwner, *action = self.photoAction, *page = self.model[@"page"];
   [provider loadObjectOfClass:UIImage.class
             completionHandler:^(id<NSItemProviderReading> obj, NSError *error) {
               if (![obj isKindOfClass:UIImage.class]) return;
@@ -1191,8 +1313,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                                                      dest.width, dest.height)];
                                          }];
               dispatch_async(dispatch_get_main_queue(), ^{
-                if ([scope isEqual:self.model[@"owner"]])
-                  [self act:@"photo" value:[data base64EncodedStringWithOptions:0]];
+                if ([scope isEqual:self.model[@"owner"]] && [page isEqual:self.model[@"page"]])
+                  [self act:action value:[data base64EncodedStringWithOptions:0]];
               });
             }];
 }
@@ -1338,7 +1460,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     @"online",
     @"deviceOnly",
     @"canPlay",
-    @"canDownload",
+    @"playlistArt",
+    @"editAction",
     @"importForm",
     @"importMode",
     @"preferences",
@@ -1358,6 +1481,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   // Query changes only replace matching rows. The search field, caret, and scroll gesture survive.
   if ([model[@"page"] isEqual:@"player"]) {
     signature[@"currentDownloaded"] = model[@"currentDownloaded"];
+    signature[@"currentDownloading"] = model[@"currentDownloading"];
     signature[@"currentDownloadable"] = model[@"currentDownloadable"];
     signature[@"neighbors"] = model[@"neighbors"];
     signature[@"canSkip"] = model[@"canSkip"];
@@ -1393,15 +1517,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   } else if (!self.search.isFirstResponder && [model[@"search"] boolValue] &&
              ![self.search.text isEqual:model[@"query"]])
     self.search.text = model[@"query"];
-  NSString *notice = model[@"notice"];
-  self.notice.text =
-      notice.length ? notice : ([model[@"offline"] boolValue] ? @"You’re offline" : @"");
+  if ([model[@"page"] hasPrefix:@"list:"]) [self updatePlaylistControls];
   BOOL staffScreen = [model[@"page"] isEqual:@"dashboard"];
   self.dashboardBack.enabled = staffScreen;
-  if (staffScreen && [model[@"rows"] count] &&
-      [model[@"rows"][0][@"title"] isEqual:@"Currently offline"])
-    self.notice.text = @"";
-  self.notice.hidden = !self.notice.text.length;
   NSDictionary *mini = [model[@"mini"] isKindOfClass:NSDictionary.class] ? model[@"mini"] : nil;
   self.dockPan.enabled = [model[@"canSkip"] boolValue];
   self.dockSpace.hidden = !mini || full || locked;
@@ -1492,7 +1610,38 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
         UIAccessibilityTraitButton | (active ? UIAccessibilityTraitSelected : 0);
   }
   [self positionTab:tabChanged && previous != nil];
+  [self updateBanner];
   [self tintHeader];
+}
+- (void)updatePlaylistControls {
+  BOOL playing = [self.model[@"playlistPlaying"] boolValue];
+  NSString *title = playing ? @"Pause" : @"Play";
+  UIButtonConfiguration *cfg = self.playlistPlay.configuration;
+  if (![cfg.attributedTitle.string isEqual:title]) {
+    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title
+                                                         attributes:@{NSFontAttributeName : TSFont(14, 650)}];
+    cfg.image = TSIcon(playing ? @"pause" : @"play", 16);
+    self.playlistPlay.accessibilityLabel = [title stringByAppendingString:@" playlist"];
+    if (self.playlistPlay.window && !UIAccessibilityIsReduceMotionEnabled()) {
+      [UIView transitionWithView:self.playlistPlay
+                        duration:.16
+                         options:UIViewAnimationOptionTransitionCrossDissolve |
+                                 UIViewAnimationOptionAllowUserInteraction |
+                                 UIViewAnimationOptionBeginFromCurrentState
+                      animations:^{ self.playlistPlay.configuration = cfg; }
+                      completion:nil];
+    } else {
+      self.playlistPlay.configuration = cfg;
+    }
+  }
+  BOOL saving = [self.model[@"playlistDownloading"] boolValue];
+  UIButtonConfiguration *download = self.playlistDownload.configuration;
+  if (download.showsActivityIndicator != saving) {
+    download.showsActivityIndicator = saving;
+    self.playlistDownload.configuration = download;
+    self.playlistDownload.accessibilityLabel = saving ? @"Downloading songs" : @"Download playlist";
+  }
+  self.playlistDownload.enabled = [self.model[@"canDownload"] boolValue];
 }
 - (void)buildDock:(NSDictionary *)mini {
   for (UIView *v in self.dock.subviews)
@@ -1818,6 +1967,14 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   }
   BOOL person = [kind isEqual:@"person"];
   BOOL cloudResult = [kind isEqual:@"cloudResult"];
+  BOOL destructive = [action hasPrefix:@"deletePlaylist:"];
+  if ([r[@"icon"] length]) {
+    UIImageView *icon = [[UIImageView alloc] initWithImage:TSIcon(r[@"icon"], 19)];
+    icon.contentMode = UIViewContentModeCenter;
+    icon.tintColor = destructive ? UIColor.systemRedColor : TSText();
+    TSWidth(icon, 26);
+    [line addArrangedSubview:icon];
+  }
   if (person || playlist || track || global || cloudResult || [kind isEqual:@"preview"]) {
     UIImageView *v = [self art:r[@"art"] large:NO];
     v.contentMode = v.accessibilityIdentifier ? v.contentMode : UIViewContentModeCenter;
@@ -1833,6 +1990,13 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   }
   UIStackView *titles = TSStack(YES, 2);
   UILabel *name = [self label:title size:15 weight:620 muted:NO];
+  if (destructive) name.textColor = UIColor.systemRedColor;
+  if (track) {
+    name.tag = 713;
+    name.accessibilityIdentifier = r[@"art"];
+    NSDictionary *mini = [self.model[@"mini"] isKindOfClass:NSDictionary.class] ? self.model[@"mini"] : nil;
+    if ([r[@"art"] isEqual:mini[@"id"]]) name.textColor = [self accent];
+  }
   UIStackView *titleLine = TSStack(NO, 5);
   titleLine.alignment = UIStackViewAlignmentCenter;
   [titleLine addArrangedSubview:name];
@@ -1849,6 +2013,14 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   [line addArrangedSubview:titles];
   [titles setContentCompressionResistancePriority:200 forAxis:UILayoutConstraintAxisHorizontal];
   titles.alpha = [r[@"disabled"] boolValue] ? .4 : 1;
+  BOOL downloading = [r[@"downloading"] boolValue];
+  if (!track && downloading) {
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    spinner.color = [self accent];
+    [spinner startAnimating];
+    [line addArrangedSubview:spinner];
+  }
   BOOL compact = self.table.bounds.size.width < 395;
   if (track && [self.model[@"page"] hasPrefix:@"list:"]) {
     NSString *song = r[@"art"];
@@ -1862,10 +2034,16 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                     width:width]];
     UIButton *download =
         [self icon:cached ? @"check-circle" : @"arrow-circle-down"
-             label:cached ? @"Download options" : @"Download song"
-            action:[(cached ? @"song:" : @"download:") stringByAppendingString:song]
+             label:downloading ? @"Cancel download" : cached ? @"Download options" : @"Download song"
+            action:[(downloading ? @"cancel:" : cached ? @"song:" : @"download:") stringByAppendingString:song]
              width:width];
-    download.enabled = online || cached;
+    if (downloading) {
+      UIButtonConfiguration *cfg = download.configuration;
+      cfg.showsActivityIndicator = YES;
+      cfg.baseForegroundColor = [self accent];
+      download.configuration = cfg;
+    }
+    download.enabled = online || cached || downloading;
     [line addArrangedSubview:download];
     if ([r[@"canEdit"] boolValue]) {
       UIButton *trash = TSButton(nil, @"trash", @"Remove song", NO);
@@ -1920,7 +2098,12 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   if (![r[@"action"] length] || [r[@"disabled"] boolValue] || [r[@"kind"] isEqual:@"slider"] ||
       [r[@"kind"] isEqual:@"transport"])
     return;
+  if ([r[@"action"] hasPrefix:@"cover:"]) {
+    [self pickPhoto:r[@"action"]];
+    return;
+  }
   if ([r[@"confirm"] length]) {
+    BOOL deleting = [r[@"action"] hasPrefix:@"deletePlaylist:"];
     NSString *scope = self.model[@"owner"], *page = self.model[@"page"],
              *target = self.model[@"staffPreviewTarget"];
     UIAlertController *sheet =
@@ -1931,8 +2114,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
     [sheet
-        addAction:[UIAlertAction actionWithTitle:@"Confirm"
-                                           style:UIAlertActionStyleDefault
+        addAction:[UIAlertAction actionWithTitle:deleting ? @"Delete" : @"Confirm"
+                                           style:deleting ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault
                                          handler:^(UIAlertAction *a) {
                                            if ([self.model[@"owner"] isEqual:scope] &&
                                                [self.model[@"page"] isEqual:page] &&

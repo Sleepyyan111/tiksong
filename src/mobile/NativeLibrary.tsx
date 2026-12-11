@@ -7,24 +7,30 @@ import { ACCENTS, BACKGROUNDS, RADII, TEXT_SIZES, useSettings } from "../lib/set
 import { usePeople } from "./native-people";
 import { useDashboard } from "./native-dashboard";
 import { avatarSrc, type PublicProfile } from "../lib/library";
-import {
-  addToPlaylist,
-  createPlaylist,
-  removeFromPlaylist,
-  setSaved,
-  setPublic,
-} from "../lib/library";
+import { addToPlaylist, createPlaylist, removeFromPlaylist, setSaved } from "../lib/library";
 import { formatTime } from "../lib/tiktok-url";
 import type { Track } from "../lib/tracks";
 import {
   fetchCatalog,
+  cacheCatalog,
   emptyCatalog,
   matches,
   readCatalog,
   type Collection,
 } from "./native-catalog";
 import { artwork, letterArtwork, host, send } from "./native-bridge";
-import { cachedProfile, fetchProfile, saveProfile, savePhoto } from "./native-profile";
+import { cachedProfile, fetchProfile, saveProfile, savePhoto, photoFile } from "./native-profile";
+import {
+  cachedCovers,
+  rememberCovers,
+  fetchCovers,
+  coverKey,
+  coverUrl,
+  uploadCover,
+  copyCover,
+  removeCover,
+} from "./playlist-covers";
+import { downloadActivity, isDownloading, type DownloadBatch } from "./download-activity";
 import { useImportSearch } from "./use-import-search";
 import { useSoundCloudSearch } from "./soundcloud-search";
 import { importLink, previewLink, type ImportPreview } from "./native-import";
@@ -41,6 +47,9 @@ type Row = {
   disabled?: boolean;
   more?: string;
   prompt?: string;
+  confirm?: string;
+  icon?: string;
+  downloading?: boolean;
   value?: number;
   isPublic?: boolean;
   downloaded?: boolean;
@@ -75,6 +84,13 @@ function LibraryScreens({ owner }: { owner: string }) {
     { settings, update } = useSettings(),
     release = useReleaseUpdate();
   const [catalog, setCatalog] = useState(() => readCatalog(owner));
+  const [covers, setCovers] = useState(() => cachedCovers(owner));
+  const [playingFrom, setPlayingFrom] = useState("");
+  const [batch, setBatch] = useState<DownloadBatch | null>(null);
+  const [editing, setEditing] = useState(false);
+  const writingPlaylist = useRef(false);
+  const playlistRevision = useRef(0);
+  const transfer = downloadActivity(batch, dl.jobs);
   const [network, setNetwork] = useState(navigator.onLine),
     [connected, setConnected] = useState(false);
   const [epoch, setEpoch] = useState(0),
@@ -93,6 +109,21 @@ function LibraryScreens({ owner }: { owner: string }) {
   const [savingImport, setSavingImport] = useState(false);
   const [importNotice, setImportNotice] = useState("");
   const mounted = useRef(true);
+  useEffect(() => {
+    if (!batch || transfer?.active) return;
+    const timer = setTimeout(() => setBatch(null), 3000);
+    return () => clearTimeout(timer);
+  }, [batch, transfer?.active]);
+  useEffect(() => {
+    if (!message || message.endsWith("…")) return;
+    const timer = setTimeout(() => setMessage(""), 4200);
+    return () => clearTimeout(timer);
+  }, [message]);
+  useEffect(() => {
+    if (!importNotice || savingImport) return;
+    const timer = setTimeout(() => setImportNotice(""), 4200);
+    return () => clearTimeout(timer);
+  }, [importNotice, savingImport]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -159,6 +190,10 @@ function LibraryScreens({ owner }: { owner: string }) {
   }, []);
   useEffect(() => {
     let active = true;
+    const revision = playlistRevision.current;
+    const isCurrent = () =>
+      active && !writingPlaylist.current && revision === playlistRevision.current;
+    const coverRequest = new AbortController();
     if (!owner || !network) {
       setConnected(false);
       setBusy(false);
@@ -186,14 +221,21 @@ function LibraryScreens({ owner }: { owner: string }) {
         })
         .catch(() => {});
       const next = await fetchCatalog(owner);
-      if (active) {
+      if (isCurrent()) {
+        cacheCatalog(owner, next);
         setCatalog(next);
         setConnected(true);
-        setMessage("");
+        void fetchCovers(owner, next.lists, coverRequest.signal)
+          .then((art) => {
+            if (!isCurrent()) return;
+            setCovers(art);
+            rememberCovers(owner, art);
+          })
+          .catch(() => {});
       }
     })()
       .catch(() => {
-        if (active) {
+        if (isCurrent()) {
           setConnected(false);
           setMessage("Library unavailable. Showing music on this device.");
         }
@@ -203,6 +245,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       });
     return () => {
       active = false;
+      coverRequest.abort();
     };
   }, [owner, network, epoch]);
   const availableOnline = network && connected;
@@ -277,10 +320,126 @@ function LibraryScreens({ owner }: { owner: string }) {
   }, [dl.offline, catalog, owner, connected]);
   const list = lists.find((l) => l.id === arg),
     song = songs.get(arg);
+  const editable = !!list?.own && list.id !== "saved";
+  const playlistArt = (p: Collection) =>
+    covers[p.id] ? coverKey(covers[p.id]!) : p.track_ids[0] || "";
+  const activePlaylist =
+    view === "list" &&
+    playingFrom === arg &&
+    !!player.current &&
+    !!list?.track_ids.includes(player.current.id);
+  function startDownload(tracks: Track[], playlist?: string) {
+    const todo = tracks.filter(
+      (t) => !downloads.has(t.id) && t.audioUrl && !isDownloading(dl.jobs[t.id]),
+    );
+    if (!todo.length) return;
+    const ids = todo.map((track) => track.id);
+    setBatch((previous) => {
+      if (previous?.ids.some((id) => isDownloading(dl.jobs[id])))
+        return { ids: [...new Set([...previous.ids, ...ids])] };
+      return playlist ? { ids, playlist } : { ids };
+    });
+    setMessage("");
+    setImportNotice("");
+    dl.download(todo);
+  }
   const ownTracks = useMemo(
     () => catalog.tracks.filter((t) => t.audio_path.startsWith(owner + "/")),
     [catalog.tracks, owner],
   );
+  async function editPlaylist(verb: string, id: string, value: string) {
+    if (
+      view !== "options" ||
+      !list?.own ||
+      list.id !== id ||
+      id === "saved" ||
+      writingPlaylist.current
+    )
+      return;
+    const name = value.trim();
+    if (verb === "rename" && !name) throw new Error("Enter a playlist name.");
+    // A refresh that started before an edit can finish after the write.
+    // Discard its list and artwork results even after the editing lock clears.
+    playlistRevision.current++;
+    writingPlaylist.current = true;
+    setEditing(true);
+    setMessage(verb === "cover" ? "Saving picture…" : "Updating playlist…");
+    const shared = !!list.isPublic;
+    const removing = verb === "deletePlaylist";
+    const visibility = verb === "public" || verb === "private";
+    const nextShared = visibility ? verb === "public" : shared;
+    const next = { ...list, isPublic: nextShared };
+    let newCover: string | undefined;
+    try {
+      const oldCover =
+        covers[id] ||
+        (verb !== "rename" && (await fetchCovers(owner, [list], new AbortController().signal))[id]);
+      if (verb === "cover") {
+        newCover = await uploadCover(owner, id, shared, photoFile(value));
+      } else {
+        if (visibility && oldCover && shared !== nextShared)
+          newCover = await copyCover(owner, id, oldCover, nextShared);
+        if (verb === "rename") next.name = name;
+        const table = supabase.from("playlists");
+        const change = removing
+          ? table.delete()
+          : table.update(visibility ? { is_public: nextShared } : { name });
+        const { data, error } = await change
+          .eq("id", id)
+          .eq("user_id", owner)
+          .select("id")
+          .single();
+        if (error || data?.id !== id) {
+          if (newCover) await removeCover(owner, newCover, nextShared);
+          throw new Error("Couldn’t update this playlist. Refresh and try again.");
+        }
+      }
+      const updated = {
+        ...catalog,
+        lists: removing
+          ? catalog.lists.filter((p) => p.id !== id)
+          : catalog.lists.map((p) => (p.id === id ? next : p)),
+      };
+      const art = { ...covers };
+      if (newCover) art[id] = newCover;
+      if (removing) delete art[id];
+      cacheCatalog(owner, updated);
+      rememberCovers(owner, art);
+      if (mounted.current) {
+        setCatalog(updated);
+        setCovers(art);
+        setMessage(
+          removing
+            ? "Playlist deleted"
+            : verb === "cover"
+              ? "Picture updated"
+              : verb === "rename"
+                ? "Playlist renamed"
+                : nextShared
+                  ? "Playlist is public"
+                  : "Playlist is private",
+        );
+        if (removing) {
+          setStack((s) => s.filter((p) => p !== "options:" + id && p !== "list:" + id));
+          if (playingFrom === id) setPlayingFrom("");
+        } else if (verb === "rename") {
+          setStack((s) => (s.at(-1) === "options:" + id ? s.slice(0, -1) : s));
+        }
+      }
+      if (oldCover && (newCover || removing))
+        await removeCover(owner, oldCover, shared).catch(() => {
+          if (mounted.current)
+            setMessage("Playlist updated. Couldn’t remove the previous picture.");
+        });
+    } finally {
+      playlistRevision.current++;
+      writingPlaylist.current = false;
+      if (mounted.current) {
+        setEditing(false);
+        refresh();
+      }
+    }
+  }
   function openChoice(next: PlaylistChoice) {
     if (!availableOnline || operation.current || activeChoice.current) return;
     activeChoice.current = next;
@@ -304,7 +463,10 @@ function LibraryScreens({ owner }: { owner: string }) {
         if (mounted.current)
           setCatalog((c) => ({
             ...c,
-            lists: [...c.lists, { id: data.id, name: newName, own: true, track_ids: [] }],
+            lists: [
+              ...c.lists,
+              { id: data.id, name: newName, own: true, ownerId: owner, track_ids: [] },
+            ],
           }));
       }
       const saved = destination.id === "saved";
@@ -363,7 +525,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     sub: count(p.track_ids.length),
     action: "list:" + p.id,
     isPublic: !!p.isPublic,
-    art: p.track_ids[0] ?? "",
+    art: playlistArt(p),
   });
   const songRow = (t: Track): Row => ({
     kind: "track",
@@ -374,6 +536,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     disabled: !playable(t),
     more: "song:" + t.id,
     downloaded: downloads.has(t.id),
+    downloading: isDownloading(dl.jobs[t.id]),
     online: availableOnline,
     canEdit: !!(view === "list" && list?.own && availableOnline && !t.id.startsWith("device-")),
     canMove:
@@ -466,8 +629,6 @@ function LibraryScreens({ owner }: { owner: string }) {
       rows.push(
         row(list.bookmarked ? "Remove bookmark" : "Bookmark playlist", "bookmark:" + list.id),
       );
-    if (list.own && list.id !== "saved" && availableOnline)
-      rows.push(row("Playlist options", "options:" + list.id));
     const visible = here.filter(
       (t) => (!deviceOnly || downloads.has(t.id)) && matches(t.title + " " + artist(t), listFilter),
     );
@@ -489,8 +650,9 @@ function LibraryScreens({ owner }: { owner: string }) {
         ...row(
           active ? "Cancel download" : job?.status === "error" ? "Retry download" : "Download song",
           (active ? "cancel:" : "download:") + arg,
-          active ? Math.round((job?.progress ?? 0) * 100) + "% downloaded" : (job?.error ?? ""),
+          active ? (job?.status === "queued" ? "Queued" : "Downloading…") : (job?.error ?? ""),
         ),
+        downloading: active,
         disabled: !availableOnline && !active,
       });
     }
@@ -499,12 +661,32 @@ function LibraryScreens({ owner }: { owner: string }) {
       rows.push(row("Remove from playlist", "unlink:" + arg));
     if (availableOnline && !song.id.startsWith("device-"))
       rows.push(row("Add to playlist", "add:" + arg));
-  } else if (view === "options" && list) {
+  } else if (view === "options" && list && editable) {
     title = list.name;
+    subtitle = list.isPublic ? "Public playlist" : "Private playlist";
+    const disabled = !availableOnline || editing;
     rows.push(
-      { ...row("Rename playlist", "rename:" + arg), prompt: "Playlist name" },
-      row("Make public", "public:" + arg),
-      row("Make private", "private:" + arg),
+      { ...row("Change picture", "cover:" + arg), icon: "camera", disabled },
+      {
+        ...row("Rename playlist", "rename:" + arg),
+        prompt: "Playlist name",
+        icon: "pencil",
+        disabled,
+      },
+      {
+        ...row(
+          list.isPublic ? "Make private" : "Make public",
+          (list.isPublic ? "private:" : "public:") + arg,
+        ),
+        icon: "globe",
+        disabled,
+      },
+      {
+        ...row("Delete playlist", "deletePlaylist:" + arg),
+        icon: "trash",
+        confirm: "Delete “" + list.name + "”? Your songs and downloads will stay in your library.",
+        disabled,
+      },
     );
   } else if (view === "pickPlaylist" && choice) {
     title = "Add to playlist";
@@ -519,7 +701,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           alreadyAdded ? "Already added" : count(p.track_ids.length),
         ),
         kind: "destination",
-        art: p.track_ids[0] || "",
+        art: playlistArt(p),
         disabled: !availableOnline || savingImport || alreadyAdded,
       });
     }
@@ -690,6 +872,15 @@ function LibraryScreens({ owner }: { owner: string }) {
     subtitle,
     heroes,
     rows,
+    playlistArt:
+      (view === "list" || view === "options") && list && list.id !== "saved"
+        ? playlistArt(list)
+        : "",
+    editAction: view === "list" && editable ? "options:" + arg : "",
+    playlistPlaying: activePlaylist && player.playing,
+    playlistDownloading: view === "list" && here.some((t) => isDownloading(dl.jobs[t.id])),
+    currentDownloading: !!player.current && isDownloading(dl.jobs[player.current.id]),
+    transfer: transfer && { ...transfer, progress: Math.floor(transfer.progress * 100) / 100 },
     preferences: settings,
     email: view === "settings" ? email : "",
     personArt: view === "person" && selectedPerson?.avatar_url ? "person-" + selectedPerson.id : "",
@@ -715,9 +906,13 @@ function LibraryScreens({ owner }: { owner: string }) {
     deviceOnly,
     blocked,
     online: availableOnline,
-    canPlay: view === "list" && here.some(playable),
+    canPlay:
+      view === "list" &&
+      (activePlaylist || here.some((t) => playable(t) && (!deviceOnly || downloads.has(t.id)))),
     canDownload:
-      view === "list" && availableOnline && here.some((t) => !downloads.has(t.id) && t.audioUrl),
+      view === "list" &&
+      availableOnline &&
+      here.some((t) => !downloads.has(t.id) && t.audioUrl && !isDownloading(dl.jobs[t.id])),
     profile:
       view === "profile" && owner && !blocked
         ? {
@@ -800,6 +995,16 @@ function LibraryScreens({ owner }: { owner: string }) {
   host.tsNative = {
     refresh: () => send({ screen: JSON.parse(snapshot.current) }),
     art: (id, large) => {
+      if (id.startsWith("playlist-")) {
+        const p = catalog.lists.find((l) => covers[l.id] && coverKey(covers[l.id]!) === id);
+        if (p?.ownerId && network)
+          void coverUrl(p, covers[p.id]!)
+            .then((url) => {
+              if (url && mounted.current) artwork(id, url, large, owner);
+            })
+            .catch(() => {});
+        return;
+      }
       if (id.startsWith("sc-")) {
         const cover = cloud.result?.tracks.find((track) => track.art === id)?.cover;
         if (cover) artwork(id, cover, false, owner);
@@ -946,6 +1151,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (["list", "song", "player", "options", "queue", "settings"].includes(verb)) {
+          if (
+            verb === "options" &&
+            (!editable || id !== arg || view !== "list" || !availableOnline)
+          )
+            return;
           if (verb === "list") {
             setListFilter("");
             setDeviceOnly(false);
@@ -1046,23 +1256,37 @@ function LibraryScreens({ owner }: { owner: string }) {
         if (verb === "mix") {
           const options = here.filter((t) => playable(t) && (!deviceOnly || downloads.has(t.id)));
           if (options.length) {
+            setPlayingFrom(view === "list" ? arg : "");
             if (!player.shuffle) player.toggleShuffle();
             player.playTrack(options[Math.floor(Math.random() * options.length)]!.id, options);
           }
           return;
         }
-        if (verb === "downloadList" && availableOnline) {
-          dl.download(here.filter((t) => !downloads.has(t.id)));
-          setMessage("Downloading playlist�");
+        if (verb === "downloadList" && availableOnline && view === "list" && list) {
+          startDownload(here, list.name);
           return;
         }
         if (verb === "play" || verb === "first") {
-          const queue = here.filter(
-              (t) => playable(t) && (view !== "list" || !deviceOnly || downloads.has(t.id)),
+          if (verb === "first" && activePlaylist) {
+            player.toggle();
+            return;
+          }
+          const origin = view === "song" ? stack.at(-2) : page;
+          const source = origin?.startsWith("list:")
+            ? lists.find((p) => p.id === origin.slice(5))
+            : undefined;
+          const context =
+            source && view === "song"
+              ? source.track_ids.flatMap((key) => songs.get(key) ?? [])
+              : here;
+          const queue = context.filter(
+              (t) => playable(t) && (!source || !deviceOnly || downloads.has(t.id)),
             ),
             track = verb === "first" ? queue[0] : item;
-          if (track && playable(track))
+          if (track && playable(track)) {
+            setPlayingFrom(source?.id || "");
             player.playTrack(track.id, queue.some((t) => t.id === track.id) ? queue : [track]);
+          }
           return;
         }
         if (verb === "queued") {
@@ -1135,6 +1359,10 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (!availableOnline || !owner) return;
+        if (["rename", "cover", "deletePlaylist", "public", "private"].includes(verb)) {
+          await editPlaylist(verb, id, value);
+          return;
+        }
         if (verb === "saveProfile" || verb === "photo") {
           if (verb === "photo") await savePhoto(value);
           else await saveProfile(owner, value);
@@ -1213,8 +1441,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "download" && item) {
-          dl.download([item]);
-          setMessage("");
+          startDownload([item]);
           return;
         }
         if (
@@ -1259,6 +1486,7 @@ function LibraryScreens({ owner }: { owner: string }) {
                   id: data.id,
                   name: value.trim(),
                   own: true,
+                  ownerId: owner,
                   track_ids: [],
                 },
               ],
@@ -1277,18 +1505,6 @@ function LibraryScreens({ owner }: { owner: string }) {
           if (!l) return;
           const { error } = await setSaved(id, !l.bookmarked);
           if (error) throw error;
-        } else if (verb === "rename" && value.trim()) {
-          const { error } = await supabase
-            .from("playlists")
-            .update({ name: value.trim() })
-            .eq("id", id)
-            .eq("user_id", owner);
-          if (error) throw error;
-          back();
-        } else if (verb === "private" || verb === "public") {
-          const { error } = await setPublic(id, verb === "public");
-          if (error) throw error;
-          back();
         }
         refresh();
       };

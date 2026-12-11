@@ -104,7 +104,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       ctrls.current[t.id] = ctrl;
       patch(t.id, { status: "downloading", progress: 0, error: undefined });
       try {
-        const s = await saveOfflineTrack(t, ctrl.signal, (progress) => patch(t.id, { progress }));
+        // Keep rapid network chunks from triggering a full library render apiece.
+        let lastUpdate = 0;
+        const s = await saveOfflineTrack(t, ctrl.signal, (progress) => {
+          const now = performance.now();
+          if (progress < 1 && now - lastUpdate < 100) return;
+          lastUpdate = now;
+          patch(t.id, { progress });
+        });
         setStored((m) => ({ ...m, [t.id]: s }));
         patch(t.id, { status: "done", progress: 1 });
       } catch (e) {

@@ -25,6 +25,19 @@ export function readCatalog(owner: string): Catalog {
   return emptyCatalog;
 }
 
+export function cacheCatalog(owner: string, catalog: Catalog) {
+  try {
+    localStorage.setItem(
+      key(owner),
+      JSON.stringify(catalog, (key, value) =>
+        key === "audioUrl" || key === "coverUrl" ? undefined : value,
+      ),
+    );
+  } catch {
+    /* Library still works for this session. */
+  }
+}
+
 async function pages<T>(
   read: (first: number, last: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ) {
@@ -121,11 +134,6 @@ export async function fetchCatalog(owner: string): Promise<Catalog> {
   const signed: Track[] = [];
   for (let i = 0; i < tracks.length; i += 100)
     signed.push(...(await signTracks(tracks.slice(i, i + 100).map((t) => ({ ...t })))));
-  try {
-    localStorage.setItem(key(owner), JSON.stringify(result));
-  } catch {
-    /* Library still works for this session. */
-  }
   return { ...result, tracks: signed };
 }
 
