@@ -31,6 +31,7 @@ static double Seconds(CMTime time) {
 @end
 
 @interface NativeAudio ()
+@property(nonatomic, copy) NSString *bufferingTrack;
 @property(nonatomic, strong) AVPlayer *player;
 @property(nonatomic, strong) id clock;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, MediaWrite *> *writes;
@@ -64,6 +65,7 @@ static double Seconds(CMTime time) {
     self.files = [NSMutableDictionary new];
     self.covers = [NSCache new];
     self.covers.countLimit = 16;
+    self.covers.totalCostLimit = 16 * 1024 * 1024;
     self.remoteTargets = [NSMutableDictionary new];
     __weak NativeAudio *weak = self;
     self.clock = [self.player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4)
@@ -170,6 +172,13 @@ static double Seconds(CMTime time) {
                 completionHandler:nil];
 }
 - (void)updateListening {
+  BOOL waiting = self.wantsPlay && !self.held &&
+      (!self.player.currentItem || self.player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate);
+  NSString *track = waiting ? self.song[@"id"] : nil;
+  if (track != self.bufferingTrack && ![self.bufferingTrack isEqual:track]) {
+    self.bufferingTrack = track;
+    if (self.bufferingChanged) self.bufferingChanged(track);
+  }
   if (!self.listeningChanged) return;
   BOOL playing = self.wantsPlay && !self.held && self.player.currentItem &&
                  self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying;
@@ -201,7 +210,10 @@ static double Seconds(CMTime time) {
 }
 - (void)setArtwork:(UIImage *)image forTrack:(NSString *)identifier {
   if (!image || !identifier) return;
-  [self.covers setObject:image forKey:identifier];
+  UIImage *previous = [self.covers objectForKey:identifier];
+  if (previous.size.width > image.size.width) return;
+  NSUInteger cost = CGImageGetBytesPerRow(image.CGImage) * CGImageGetHeight(image.CGImage);
+  [self.covers setObject:image forKey:identifier cost:cost];
   if ([self.song[@"id"] isEqual:identifier]) [self nowPlaying];
 }
 - (void)applyVolume {
@@ -537,6 +549,18 @@ static double Seconds(CMTime time) {
     NSURL *url = self.files[identifier];
     if (url) [NSFileManager.defaultManager removeItemAtURL:url error:nil];
     [self.files removeObjectForKey:identifier];
+    // The active queue predates this removal. Don't keep waiting for a local
+    // file on a subsequent skip, or select the removed song while offline.
+    NSMutableArray *updated = nil;
+    for (NSUInteger i = 0; i < self.queue.count; i++) {
+      NSDictionary *item = self.queue[i];
+      if (![item[@"id"] isEqual:identifier] || ![item[@"local"] boolValue]) continue;
+      if (!updated) updated = [self.queue mutableCopy];
+      NSMutableDictionary *remote = [item mutableCopy];
+      remote[@"local"] = @NO;
+      updated[i] = remote;
+    }
+    if (updated) self.queue = [updated copy];
     return @{};
   }
   if ([op isEqual:@"begin"]) {

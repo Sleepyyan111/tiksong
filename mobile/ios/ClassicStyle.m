@@ -191,6 +191,84 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
   if (primary) button.tag = 710;
   return button;
 }
+@implementation TSSearchScopes {
+  UIStackView *_choices;
+  NSLayoutConstraint *_height;
+  NSString *_selection;
+  UIColor *_accent;
+}
+- (instancetype)initWithTitles:(NSArray<NSString *> *)titles choose:(void (^)(NSString *))choose {
+  if ((self = [super initWithFrame:CGRectZero])) {
+    self.showsHorizontalScrollIndicator = NO;
+    self.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.accessibilityLabel = @"Search filters";
+    self.alwaysBounceHorizontal = NO;
+    self.delaysContentTouches = NO;
+    _height = [self.heightAnchor constraintEqualToConstant:0];
+    _height.active = YES;
+    _choices = TSStack(NO, 7);
+    _choices.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:_choices];
+    [NSLayoutConstraint activateConstraints:@[
+      [_choices.leadingAnchor constraintEqualToAnchor:self.contentLayoutGuide.leadingAnchor],
+      [_choices.trailingAnchor constraintEqualToAnchor:self.contentLayoutGuide.trailingAnchor],
+      [_choices.topAnchor constraintEqualToAnchor:self.contentLayoutGuide.topAnchor constant:10],
+      [_choices.bottomAnchor constraintEqualToAnchor:self.contentLayoutGuide.bottomAnchor],
+      [_choices.widthAnchor constraintGreaterThanOrEqualToAnchor:self.frameLayoutGuide.widthAnchor],
+      [_choices.heightAnchor constraintEqualToConstant:36]
+    ]];
+    _choices.distribution = UIStackViewDistributionFillProportionally;
+    for (NSString *title in titles) {
+      UIButton *button = TSButton(title, nil, title, NO);
+      button.accessibilityIdentifier = title;
+      UIButtonConfiguration *c = button.configuration;
+      c.contentInsets = NSDirectionalEdgeInsetsMake(2, 13, 2, 13);
+      c.attributedTitle = [[NSAttributedString alloc] initWithString:title
+                                                          attributes:@{NSFontAttributeName: TSFont(13, 650)}];
+      button.configuration = c;
+      [button setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                             forAxis:UILayoutConstraintAxisHorizontal];
+      TSRound(button, 19);
+      TSRespond(button, ^{ choose(title); });
+      [_choices addArrangedSubview:button];
+    }
+  }
+  return self;
+}
+- (BOOL)showSelection:(NSString *)selection accent:(UIColor *)accent {
+  BOOL resized = !!selection.length != !!_selection.length;
+  BOOL changed = ![_selection isEqual:selection];
+  if (!changed && [_accent isEqual:accent]) return NO;
+  _height.constant = selection.length ? 46 : 0;
+  _selection = [selection copy];
+  _accent = accent;
+  self.accessibilityElementsHidden = !selection.length;
+  if (!selection.length) {
+    self.contentOffset = CGPointZero;
+    return resized;
+  }
+  BOOL animate = self.window && !resized && !UIAccessibilityIsReduceMotionEnabled();
+  for (UIButton *button in _choices.arrangedSubviews) {
+    BOOL active = [button.accessibilityIdentifier isEqual:selection];
+    button.accessibilityTraits = UIAccessibilityTraitButton | (active ? UIAccessibilityTraitSelected : 0);
+    UIButtonConfiguration *c = button.configuration;
+    c.baseForegroundColor = active ? TSAccentInk(accent) : TSMuted();
+    button.configuration = c;
+    [UIView animateWithDuration:animate ? .17 : 0 delay:0
+                        options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ button.backgroundColor = active ? accent : TSSurface(); }
+                     completion:nil];
+    if (active && changed)
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.window && [self->_selection isEqual:selection]) {
+          [self layoutIfNeeded];
+          [self scrollRectToVisible:[button convertRect:button.bounds toView:self] animated:animate];
+        }
+      });
+  }
+  return resized;
+}
+@end
 @implementation TSGlass {
   CAGradientLayer *_sheen;
 }

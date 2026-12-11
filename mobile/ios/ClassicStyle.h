@@ -29,6 +29,10 @@ UIButton *TSButton(NSString *text, NSString *symbol, NSString *label, BOOL prima
 @property(nonatomic, strong) UIColor *wash;
 + (instancetype)behind:(UIView *)view;
 @end
+@interface TSSearchScopes : UIScrollView
+- (instancetype)initWithTitles:(NSArray<NSString *> *)titles choose:(void (^)(NSString *))choose;
+- (BOOL)showSelection:(NSString *)selection accent:(UIColor *)accent;
+@end
 @interface TSSurfaceView : UIView
 @property(nonatomic) BOOL striped;
 @property(nonatomic, strong) UIColor *accent;

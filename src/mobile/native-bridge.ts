@@ -16,12 +16,17 @@ export function send(value: object) {
   host.tsNativeSend?.(json);
   host.webkit?.messageHandlers?.tikSongLibrary?.postMessage(json);
 }
+// A 56 pt library cover needs 168 pixels on a 3× screen. Bound both the
+// full-size cover and its adjacent swipe previews, and never upscale a JPEG.
+export function coverPixels(large: boolean, sourceSide = Infinity) {
+  return Math.min(large ? 960 : 168, sourceSide);
+}
 export function letterArtwork(id: string, artist: string, large = false, owner = "") {
   const palette = ["#25845e", "#a94e78", "#586fa5", "#75549e", "#92652b", "#277985"];
   const hash = [...artist].reduce((n, c) => (Math.imul(n, 31) + c.codePointAt(0)!) >>> 0, 0);
   const color = palette[hash % palette.length]!;
   const canvas = document.createElement("canvas");
-  const size = large ? 420 : 88;
+  const size = coverPixels(large);
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -62,11 +67,11 @@ export function artwork(id: string, source: string, large = false, owner = "") {
       img.crossOrigin = "anonymous";
       img.src = source;
       await img.decode();
-      const size = large ? 420 : 88;
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const size = coverPixels(large, side);
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = size;
       const ctx = canvas.getContext("2d")!;
-      const side = Math.min(img.naturalWidth, img.naturalHeight);
       ctx.drawImage(
         img,
         (img.naturalWidth - side) / 2,
@@ -78,7 +83,7 @@ export function artwork(id: string, source: string, large = false, owner = "") {
         size,
         size,
       );
-      const image = canvas.toDataURL("image/jpeg", 0.76).split(",")[1]!;
+      const image = canvas.toDataURL("image/jpeg", 0.84).split(",")[1]!;
       ctx.drawImage(canvas, 0, 0, 18, 18);
       const rgb = dominantColor(ctx.getImageData(0, 0, 18, 18).data) ?? [56, 70, 69];
       const channels = coverPalette(rgb).dark.accent.match(/\d+/g)!.map(Number);

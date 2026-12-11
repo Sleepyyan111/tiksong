@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import { supabase } from "../integrations/supabase/client";
 import { IPhonePlayerProvider, clearIPhoneQueue, usesIPhonePlayer } from "./iphone-player";
+import { queueNavigation } from "./queue-navigation";
 import { usePlayer } from "../lib/player";
 import { useDownloads } from "../lib/downloads";
 import { ACCENTS, BACKGROUNDS, RADII, TEXT_SIZES, useSettings } from "../lib/settings";
@@ -30,7 +31,12 @@ import {
   copyCover,
   removeCover,
 } from "./playlist-covers";
-import { downloadActivity, isDownloading, type DownloadBatch } from "./download-activity";
+import {
+  downloadActivity,
+  isDownloading,
+  playlistAvailability,
+  type DownloadBatch,
+} from "./download-activity";
 import { useImportSearch } from "./use-import-search";
 import { useSoundCloudSearch } from "./soundcloud-search";
 import {
@@ -46,6 +52,8 @@ import { pendingPlaylistOnly, setPlaylistOnly } from "./saved-membership";
 import { useReleaseUpdate } from "./use-release-update";
 import { installedVersion } from "./releases";
 
+const searchScopes = ["All", "Songs", "Playlists", "People", "Imports"] as const;
+type SearchScope = (typeof searchScopes)[number];
 type Row = {
   kind: string;
   title: string;
@@ -109,15 +117,24 @@ function LibraryScreens({ owner }: { owner: string }) {
     [message, setMessage] = useState("");
   const [stack, setStack] = useState(["library"]),
     [query, setQuery] = useState("");
+  const [scope, setScope] = useState<SearchScope>("All");
   const [shared, setShared] = useState<string[]>([]),
     [blocked, setBlocked] = useState(
       () => !!owner && localStorage.getItem("tiksong-blocked:" + owner) === "1",
     );
+  const inbox = useRef<string[]>([]);
+  function finishShare(url: string) {
+    if (!inbox.current.includes(url)) return;
+    inbox.current = inbox.current.filter((item) => item !== url);
+    setShared(inbox.current);
+    window.tikSongFinishShare?.(url);
+  }
   const [importMode, setImportMode] = useState<"link" | "soundcloud">("link");
   const [soundCloudQuery, setSoundCloudQuery] = useState("");
   const [source, setSource] = useState<{ song: MusicLink; sharedUrl?: string | undefined }>();
   const [unavailable, setUnavailable] = useState<MusicLink>();
   const [choice, setChoice] = useState<PlaylistChoice | null>(null);
+  const [destinationQuery, setDestinationQuery] = useState("");
   const activeChoice = useRef<PlaylistChoice | null>(null);
   const [savingImport, setSavingImport] = useState(false);
   const [importNotice, setImportNotice] = useState("");
@@ -161,6 +178,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   }, [owner]);
   const [deviceOnly, setDeviceOnly] = useState(false);
   const [preview, setPreview] = useState<(ImportPreview & { url: string }) | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [picked, setPicked] = useState<{
     title: string;
     artist: string;
@@ -169,6 +187,11 @@ function LibraryScreens({ owner }: { owner: string }) {
   } | null>(null);
   const operation = useRef(false),
     previewRequest = useRef(0);
+  const invalidatePreview = useCallback(() => {
+    setPreviewing(false);
+    setMessage((status) => (status === "Checking track…" ? "" : status));
+    return ++previewRequest.current;
+  }, []);
   const page = stack.at(-1)!,
     [view, arg = ""] = page.split(":");
   const dashboard = useDashboard(owner, page, network, blocked, epoch);
@@ -262,6 +285,10 @@ function LibraryScreens({ owner }: { owner: string }) {
     };
   }, [owner, network, epoch]);
   const availableOnline = network && connected;
+  useEffect(() => {
+    if (!availableOnline) invalidatePreview();
+  }, [availableOnline, invalidatePreview]);
+  const offline = !network || (!!owner && !connected && !busy);
   const linked = useLinkedSongs(owner, availableOnline && !blocked, epoch);
   const versions = view === "versions" ? source?.song : undefined;
   const cloud = useSoundCloudSearch(
@@ -271,12 +298,15 @@ function LibraryScreens({ owner }: { owner: string }) {
       !blocked,
   );
   const alternatives = useVersions(versions, cloud.result?.tracks);
-  const socialScreen = ["people", "person", "library", "search"].includes(view ?? "");
+  const librarySearch = (view === "library" || view === "search") && !blocked;
+  const showSongs = scope === "All" || scope === "Songs";
+  const showImports = scope === "All" || scope === "Imports" || scope === "Songs";
+  const showPeople = scope === "All" || scope === "People";
   const peopleTerm = view === "people" ? peopleQuery : query;
   const people = usePeople(
     owner,
     availableOnline && !blocked,
-    socialScreen && (view === "people" || view === "person" || !!query.trim()),
+    view === "people" || view === "person" || (librarySearch && showPeople && !!query.trim()),
     peopleTerm,
     view !== "person",
   );
@@ -309,11 +339,11 @@ function LibraryScreens({ owner }: { owner: string }) {
     art: p.avatar_url ? "person-" + p.id : "",
   });
   const global = useImportSearch(
-    (view === "library" || view === "search") && !blocked ? query : "",
+    librarySearch && showImports ? query : "",
     availableOnline && !!owner,
     owner,
   );
-  const { downloads, songs, lists } = useMemo(() => {
+  const { downloads, songs, lists, availability } = useMemo(() => {
     const songs = new Map(catalog.tracks.map((t) => [t.id, t]));
     const local = dl.offline.filter(
       (t) =>
@@ -335,10 +365,18 @@ function LibraryScreens({ owner }: { owner: string }) {
       ...catalog.lists.map((p) => ({ ...p, track_ids: [...p.track_ids] })),
     ];
     mergeLinks(lists, songs, linked.links);
-    return { downloads, songs, lists };
+    const availability = new Map(
+      lists.map((p) => [p.id, playlistAvailability(p.track_ids, songs, downloads)]),
+    );
+    return { downloads, songs, lists, availability };
   }, [dl.offline, catalog, owner, connected, linked.links]);
   const list = lists.find((l) => l.id === arg),
     song = songs.get(arg);
+  const destinations = view === "pickPlaylist" ? lists.filter((p) => p.own) : [];
+  const searchDestinations = destinations.length >= 6;
+  const destinationFilter = searchDestinations ? destinationQuery : "";
+  const readiness = view === "list" ? availability.get(arg) : undefined;
+  const checkingDownloads = dl.loading || !!dl.storageError;
   const editable = !!list?.own && list.id !== "saved";
   const external = linked.links.find((t) => t.id === arg);
   const playlistArt = (p: Collection) =>
@@ -468,6 +506,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   function openChoice(next: PlaylistChoice) {
     if (!availableOnline || operation.current || activeChoice.current) return;
     activeChoice.current = next;
+    setDestinationQuery("");
     setUnavailable(undefined);
     setChoice(next);
     setMessage("");
@@ -488,7 +527,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     fallback: MusicLink | undefined,
     origin: PlaylistChoice["origin"],
   ) {
-    const request = ++previewRequest.current;
+    const request = invalidatePreview();
     setMessage("Checking track…");
     // A slow public metadata lookup shouldn't block a normal SoundCloud import.
     const song = await (
@@ -574,10 +613,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       if (!mounted.current) return;
       const sharedUrl =
         request.sharedUrl || (request.origin === "shared" ? request.url : undefined);
-      if (sharedUrl) {
-        window.tikSongFinishShare?.(sharedUrl);
-        setShared((links) => links.filter((url) => url !== sharedUrl));
-      }
+      if (sharedUrl) finishShare(sharedUrl);
       if (request.origin === "preview") setPreview(null);
       if (request === activeChoice.current) {
         activeChoice.current = null;
@@ -633,7 +669,7 @@ function LibraryScreens({ owner }: { owner: string }) {
   const listRow = (p: Collection): Row => ({
     kind: p.id === "saved" ? "saved" : "playlist",
     title: p.name,
-    sub: count(p.track_ids.length),
+    sub: checkingDownloads ? availability.get(p.id)!.summary : availability.get(p.id)!.listing,
     action: "list:" + p.id,
     isPublic: !!p.isPublic,
     art: playlistArt(p),
@@ -704,54 +740,94 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
     section(
       "Discover",
-      lists.filter((p) => !p.own && p.isPublic !== false),
-      "No public playlists from others yet.",
+      lists.filter((p) => !p.own && !p.bookmarked && p.isPublic !== false),
+      "No more public playlists to discover.",
     );
     if (owner && !availableOnline && network && !busy) rows.push(row("Retry sync", "refresh"));
   } else if (view === "search" || view === "library") {
     title = view === "library" ? "Playlists" : "Search";
     subtitle = "LIBRARY";
-    const results = lists.filter((p) => matches(p.name, query));
-    if (availableOnline && query.trim().length >= 2)
-      rows.push(row("Search SoundCloud", "openSoundCloud", query.trim()));
-    if (results.length)
+    // Keep every kind of match within reach even if one section has hundreds of hits.
+    const section = <T,>(
+      heading: string,
+      target: SearchScope,
+      items: T[],
+      makeRow: (item: T, index: number) => Row,
+      nextPage = false,
+    ) => {
+      if (!items.length) return;
+      const max = scope === "All" ? 4 : limit;
       rows.push(
-        { kind: "section", title: "Playlists", action: "" },
-        ...results.slice(0, limit).map(listRow),
+        { kind: "section", title: heading, action: "" },
+        ...items.slice(0, max).map(makeRow),
       );
-    if (here.length)
-      rows.push(
-        { kind: "section", title: "Songs", action: "" },
-        ...here.slice(0, limit).map(songRow),
-      );
-    if (here.length > limit || results.length > limit) rows.push(row("Show more results", "more"));
-    if (global.songs.length) {
-      rows.push({ kind: "section", title: "Imported sounds", action: "" });
-      global.songs.forEach((g, i) =>
+      if (scope === "All" && (items.length > max || nextPage))
         rows.push({
+          ...row("See all " + heading.toLowerCase(), "scope:" + target),
+          kind: "seeAll",
+        });
+      else if (items.length > max) rows.push(row("Show more " + heading.toLowerCase(), "more"));
+      else if (nextPage) rows.push(row("More imported sounds", "catalogMore"));
+    };
+    if (showSongs) section("Songs", "Songs", here, songRow);
+    if (scope === "All" || scope === "Playlists")
+      section(
+        "Playlists",
+        "Playlists",
+        lists.filter((p) => matches(p.name, query)),
+        listRow,
+      );
+    if (showImports) {
+      section(
+        "Imported sounds",
+        "Imports",
+        global.songs,
+        (g, i) => ({
           ...row(g.title, "catalogHit:" + i, g.artist + " · " + g.provider),
           kind: "globalSong",
           disabled: !availableOnline,
           source: g.source,
         }),
+        global.next !== null,
       );
+      if (global.loading)
+        rows.push({ kind: "hint", title: "Searching public sounds…", action: "" });
+      if (global.failed) rows.push(row("Retry public sound search", "catalogRetry"));
+      if (scope === "Imports" && query.trim().length < 2)
+        rows.push({
+          kind: "hint",
+          title: "Type at least two characters to find imported sounds.",
+          action: "",
+        });
     }
-    if (global.loading) rows.push({ kind: "hint", title: "Searching public sounds…", action: "" });
-    if (global.failed) rows.push(row("Retry public sound search", "catalogRetry"));
-    if (global.next !== null) rows.push(row("More imported sounds", "catalogMore"));
-    if (people.result?.people.length)
+    if (showPeople) {
+      const term = query.trim().replace(/^@/, "");
+      const profiles = availableOnline
+        ? (people.result?.people ?? [])
+        : people.saved.filter((p) => matches([p.display_name, p.username].join(" "), term));
+      section("People", "People", profiles, personRow);
+      if (people.result?.failed) rows.push(row("Retry people search", "peopleRetry"));
+      else if (!rows.length && availableOnline && term && !people.result)
+        rows.push({ kind: "hint", title: "Searching people…", action: "" });
+    }
+    if (!rows.length)
       rows.push(
-        { kind: "section", title: "People", action: "" },
-        ...people.result.people.map(personRow),
+        row(
+          "No matches",
+          "",
+          availableOnline
+            ? "Try a different name or spelling."
+            : "Showing only matches saved on this device.",
+        ),
       );
-    if (!rows.length) rows.push(row("No matches", "", "Try another name, title or artist."));
-  } else if (view === "list" && list) {
+    if (showSongs && availableOnline && query.trim().length >= 2)
+      rows.unshift({
+        ...row("Search SoundCloud", "openSoundCloud", query.trim()),
+        icon: "magnifying-glass",
+      });
+  } else if (view === "list" && list && readiness) {
     title = list.name;
-    subtitle =
-      count(here.length) +
-      " · " +
-      Math.round(here.reduce((sum, t) => sum + (t.duration ?? 0), 0) / 60) +
-      " min";
+    subtitle = readiness.detail;
     if (!list.own && availableOnline)
       rows.push(
         row(list.bookmarked ? "Remove bookmark" : "Bookmark playlist", "bookmark:" + list.id),
@@ -759,11 +835,43 @@ function LibraryScreens({ owner }: { owner: string }) {
     const visible = here.filter(
       (t) => (!deviceOnly || downloads.has(t.id)) && matches(t.title + " " + artist(t), listFilter),
     );
+    if (here.length && !visible.length) {
+      const noDownloads = deviceOnly && !readiness.downloaded && !checkingDownloads;
+      rows.push({
+        ...row(
+          deviceOnly ? "Show all songs" : "Clear search",
+          "clearListFilters",
+          noDownloads ? "Nothing downloaded yet" : "No matching songs",
+        ),
+        icon: "arrow-left",
+      });
+    } else if (offline && readiness.tracks && !readiness.downloaded && !checkingDownloads) {
+      rows.push({
+        kind: "hint",
+        title: "Go online to download songs from this playlist.",
+        action: "",
+      });
+    }
     rows.push(...visible.slice(0, limit).map(songRow));
-    if (here.length && !visible.length)
-      rows.push(row("No matches", "", "Try another search or turn off On this device."));
     if (visible.length > limit) rows.push(row("Show more songs", "more"));
-    if (!here.length) rows.push(row("No songs yet", "", "Find songs in Search or import a link."));
+    if (!here.length) {
+      if (list.own && availableOnline)
+        rows.push(
+          {
+            ...row("Import a song", "tab:import", "Use a link or search SoundCloud"),
+            icon: "link-simple",
+          },
+          {
+            ...row(
+              "Search your library",
+              "findSongs",
+              "Choose a song, then add it to this playlist",
+            ),
+            icon: "magnifying-glass",
+          },
+        );
+      else rows.push({ kind: "hint", title: "No songs in this playlist yet.", action: "" });
+    }
   } else if (view === "song" && song && external) {
     title = song.title;
     subtitle = artist(song);
@@ -786,8 +894,11 @@ function LibraryScreens({ owner }: { owner: string }) {
     title = song.title;
     subtitle = artist(song);
     heroes = [song.id];
-    rows.push({ ...row("Play song", "play:" + arg), disabled: !playable(song) });
-    if (downloads.has(arg)) rows.push(row("Remove download", "remove:" + arg));
+    rows.push({ ...row("Play song", "play:" + arg), icon: "play", disabled: !playable(song) });
+    if (availableOnline && !song.id.startsWith("device-"))
+      rows.push({ ...row("Add to playlist", "add:" + arg), icon: "list-plus" });
+    if (downloads.has(arg))
+      rows.push({ ...row("Remove download", "remove:" + arg), icon: "check-circle" });
     else {
       const job = dl.jobs[arg];
       const active = job?.status === "queued" || job?.status === "downloading";
@@ -798,14 +909,18 @@ function LibraryScreens({ owner }: { owner: string }) {
           active ? (job?.status === "queued" ? "Queued" : "Downloading…") : (job?.error ?? ""),
         ),
         downloading: active,
+        icon: "download-simple",
         disabled: !availableOnline && !active,
       });
     }
     const origin = stack.at(-2)?.split(":")[1];
-    if (availableOnline && lists.some((p) => p.own && p.id === origin && origin !== "saved"))
-      rows.push(row("Remove from playlist", "unlink:" + arg));
-    if (availableOnline && !song.id.startsWith("device-"))
-      rows.push(row("Add to playlist", "add:" + arg));
+    const parent = lists.find((p) => p.own && p.id === origin && origin !== "saved");
+    if (availableOnline && parent)
+      rows.push({
+        ...row("Remove from playlist", "unlink:" + arg),
+        icon: "trash",
+        confirm: "Remove “" + song.title + "” from “" + parent.name + "”?",
+      });
   } else if (view === "options" && list && editable) {
     title = list.name;
     subtitle = list.isPublic ? "Public playlist" : "Private playlist";
@@ -844,7 +959,19 @@ function LibraryScreens({ owner }: { owner: string }) {
       });
     }
     const ownCopy = ownTracks.find((t) => t.id === choice.trackId || t.source_url === choice.url);
-    for (const p of lists.filter((l) => l.own)) {
+    const filtered = destinationFilter.trim()
+      ? destinations.filter((p) => matches(p.name, destinationFilter))
+      : destinations;
+    if (offline)
+      rows.push({ kind: "hint", title: "Connect to add this track to a playlist.", action: "" });
+    rows.push({
+      ...row("New playlist", "newDestination", destinationFilter.trim()),
+      icon: "list-plus",
+      prompt: "Playlist name",
+      disabled: !availableOnline || savingImport,
+    });
+    if (!filtered.length) rows.push({ kind: "hint", title: "No matching playlists.", action: "" });
+    for (const p of filtered) {
       const alreadyAdded = choice.link
         ? linked.links.some((s) => s.playlist === p.id && s.url === choice.link?.url)
         : p.track_ids.some((id) => id === choice.trackId || id === ownCopy?.id);
@@ -859,11 +986,6 @@ function LibraryScreens({ owner }: { owner: string }) {
         disabled: !availableOnline || savingImport || alreadyAdded,
       });
     }
-    rows.push({
-      ...row("New playlist", "newDestination"),
-      prompt: "Playlist name",
-      disabled: !availableOnline || savingImport,
-    });
   } else if (view === "versions" && versions) {
     title = "Choose a version";
     subtitle =
@@ -951,6 +1073,8 @@ function LibraryScreens({ owner }: { owner: string }) {
   } else if (view === "import") {
     title = "Import audio";
     if (importMode === "link") subtitle = "TikTok, SoundCloud or Spotify track links";
+    if (importMode === "link" && offline)
+      rows.push({ kind: "hint", title: "Connect to preview and add a link.", action: "" });
     if (importMode === "soundcloud") {
       if (!availableOnline)
         rows.push({ ...row("Connect to search SoundCloud.", ""), kind: "hint" });
@@ -1002,6 +1126,8 @@ function LibraryScreens({ owner }: { owner: string }) {
           "shared:" + url,
           url,
         ),
+        kind: "sharedLink",
+        more: "discardShare:" + url,
         disabled: !owner || !availableOnline || savingImport,
       });
   } else if (view === "profile") {
@@ -1088,14 +1214,17 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
     // Account controls are part of the native grouped settings header.
   }
-  const index = player.queue.findIndex((t) => t.id === player.current?.id);
-  const neighbor = (direction: number) =>
-    player.shuffle || index < 0 || player.queue.length < 2
-      ? ""
-      : (player.queue[(index + direction + player.queue.length) % player.queue.length]?.id ?? "");
+  const { canSkip, neighbors } = useMemo(
+    () => queueNavigation(player.queue, currentTrack?.id, playable, player.shuffle),
+    [player.queue, currentTrack?.id, playable, player.shuffle],
+  );
   const screen = {
     owner,
     depth: stack.length,
+    searchScopes: librarySearch ? searchScopes : undefined,
+    searchScope: librarySearch && query.trim() ? scope : "",
+    refreshing: busy,
+    canRefresh: !blocked && network && (view === "list" || view === "library"),
     page,
     tab: stack[0],
     title,
@@ -1109,6 +1238,14 @@ function LibraryScreens({ owner }: { owner: string }) {
     editAction: view === "list" && editable ? "options:" + arg : "",
     playlistPlaying: activePlaylist && player.playing,
     playlistDownloading: view === "list" && here.some((t) => isDownloading(dl.jobs[t.id])),
+    playlistDownloaded: !checkingDownloads && !!readiness?.complete,
+    playlistAvailability: readiness?.tracks
+      ? dl.loading
+        ? "Checking…"
+        : dl.storageError
+          ? "Unavailable"
+          : readiness.downloaded + " of " + readiness.tracks + " downloaded"
+      : "",
     currentDownloading: !!player.current && isDownloading(dl.jobs[player.current.id]),
     transfer: transfer && { ...transfer, progress: Math.floor(transfer.progress * 100) / 100 },
     preferences: settings,
@@ -1122,17 +1259,20 @@ function LibraryScreens({ owner }: { owner: string }) {
     search:
       !blocked &&
       (["search", "library", "list", "people"].includes(view ?? "") ||
+        searchDestinations ||
         (view === "dashboard" && network && ["owner", "admin"].includes(dashboardRole))),
     query:
-      view === "import"
-        ? soundCloudQuery
-        : view === "dashboard"
-          ? dashboard.query
-          : view === "list"
-            ? listFilter
-            : view === "people"
-              ? peopleQuery
-              : query,
+      view === "pickPlaylist"
+        ? destinationFilter
+        : view === "import"
+          ? soundCloudQuery
+          : view === "dashboard"
+            ? dashboard.query
+            : view === "list"
+              ? listFilter
+              : view === "people"
+                ? peopleQuery
+                : query,
     deviceOnly,
     blocked,
     online: availableOnline,
@@ -1141,6 +1281,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       (activePlaylist || here.some((t) => playable(t) && (!deviceOnly || downloads.has(t.id)))),
     canDownload:
       view === "list" &&
+      !checkingDownloads &&
       availableOnline &&
       here.some((t) => !downloads.has(t.id) && t.audioUrl && !isDownloading(dl.jobs[t.id])),
     profile:
@@ -1164,13 +1305,15 @@ function LibraryScreens({ owner }: { owner: string }) {
           }
         : null,
     importForm: view === "import" && !!owner && !blocked,
+    previewing: view === "import" && previewing,
     importMode: view === "import" ? importMode : versions ? "soundcloud" : "",
-    neighbors: view === "player" ? [neighbor(-1), neighbor(1)] : [],
-    canSkip: player.queue.length > 1,
+    playerSource: view === "player" ? (lists.find((p) => p.id === playingFrom)?.name ?? "") : "",
+    neighbors: view === "player" ? neighbors : [],
+    canSkip,
     shuffle: player.shuffle,
     repeat: player.repeat,
     back: stack.length > 1,
-    offline: !network || (!!owner && !connected && !busy),
+    offline,
     coverAccent: settings.accent === "cover",
     mini: player.current
       ? {
@@ -1182,6 +1325,7 @@ function LibraryScreens({ owner }: { owner: string }) {
       : null,
     notice:
       ((view === "import" || view === "pickPlaylist") && importNotice) ||
+      (view === "import" && previewing && "Reading link…") ||
       player.error ||
       dl.storageError ||
       message,
@@ -1192,6 +1336,8 @@ function LibraryScreens({ owner }: { owner: string }) {
     if (currentId)
       send({
         progress: player.duration ? elapsed / player.duration : 0,
+        trackId: currentId,
+        duration: player.duration,
         elapsed: formatTime(elapsed),
         remaining: "-" + formatTime(Math.max(0, player.duration - elapsed)),
       });
@@ -1207,9 +1353,13 @@ function LibraryScreens({ owner }: { owner: string }) {
   }, [serial]);
   useEffect(() => {
     const receive = (links: string[]) => {
-      setShared(links);
-      if (links.length) {
-        previewRequest.current++;
+      // iOS redelivers the entire inbox on foreground. Do not abandon an open picker.
+      const unique = [...new Set(links)];
+      const incoming = unique.some((link) => !inbox.current.includes(link));
+      inbox.current = unique;
+      setShared(unique);
+      if (incoming && !activeChoice.current && !operation.current) {
+        invalidatePreview();
         activeChoice.current = null;
         setChoice(null);
         setImportNotice("");
@@ -1223,7 +1373,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     return () => {
       delete window.tikSongReceiveShares;
     };
-  }, []);
+  }, [invalidatePreview]);
   host.tsNative = {
     refresh: () => send({ screen: JSON.parse(snapshot.current) }),
     art: (id, large) => {
@@ -1288,8 +1438,11 @@ function LibraryScreens({ owner }: { owner: string }) {
         id = idx < 0 ? "" : action.slice(idx + 1);
       const item = songs.get(id);
       const run = async () => {
-        if (["tab", "back", "importMode", "cloudQuery"].includes(verb)) {
-          previewRequest.current++;
+        if (
+          ["tab", "back", "importMode", "cloudQuery"].includes(verb) ||
+          (view === "import" && (verb === "player" || verb === "shared"))
+        ) {
+          invalidatePreview();
           setMessage("");
         }
         if ((verb === "back" && view === "pickPlaylist") || verb === "tab") {
@@ -1315,6 +1468,12 @@ function LibraryScreens({ owner }: { owner: string }) {
           setListFilter(value);
           return;
         }
+        if (verb === "clearListFilters" && view === "list") {
+          setLimit(100);
+          setListFilter("");
+          setDeviceOnly(false);
+          return;
+        }
         if (verb === "deviceOnly") {
           setLimit(100);
           setDeviceOnly(!deviceOnly);
@@ -1338,7 +1497,16 @@ function LibraryScreens({ owner }: { owner: string }) {
         }
         if (verb === "query") {
           setLimit(100);
+          if (!value.trim()) setScope("All");
           setQuery(value);
+          return;
+        }
+        if (verb === "scope" && librarySearch && query.trim()) {
+          const next = searchScopes.find((s) => s === id);
+          if (next) {
+            setLimit(100);
+            setScope(next);
+          }
           return;
         }
         if (verb === "logout") {
@@ -1349,6 +1517,16 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (blocked) return;
+        if (verb === "discardShare" && view === "import" && !savingImport) {
+          finishShare(id);
+          return;
+        }
+        if (verb === "findSongs" && view === "list") {
+          setQuery("");
+          setScope("All");
+          setStack(["library"]);
+          return;
+        }
         if (availableOnline && view === "pickPlaylist" && verb === "recoverAudio" && unavailable) {
           showVersions(unavailable, choice?.sharedUrl);
           return;
@@ -1427,6 +1605,10 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (view === "import") {
+          if (verb === "emptyPaste") {
+            setImportNotice("Copy a song link first.");
+            return;
+          }
           if (verb === "importMode" && (id === "link" || id === "soundcloud")) {
             setImportMode(id);
             setImportNotice("");
@@ -1451,6 +1633,10 @@ function LibraryScreens({ owner }: { owner: string }) {
             origin: "song",
             sharedUrl: versions ? source?.sharedUrl : undefined,
           });
+          return;
+        }
+        if (view === "pickPlaylist" && verb === "destinationQuery") {
+          if (searchDestinations) setDestinationQuery(value);
           return;
         }
         if (view === "pickPlaylist" && (verb === "choosePlaylist" || verb === "newDestination")) {
@@ -1611,11 +1797,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "swipeNext" || verb === "swipePrevious") {
-          if (player.queue.length > 1) player.skipTrack(verb === "swipeNext" ? 1 : -1);
+          if (canSkip) player.skipTrack(verb === "swipeNext" ? 1 : -1);
           return;
         }
         if (verb === "next") {
-          player.next();
+          if (canSkip) player.next();
           return;
         }
         if (verb === "previous") {
@@ -1664,7 +1850,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "clearPreview") {
-          previewRequest.current++;
+          invalidatePreview();
           setMessage("");
           setImportNotice("");
           setPreview(null);
@@ -1683,9 +1869,12 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "preview") {
+          if (view !== "import" || importMode !== "link" || previewing || !value.trim()) return;
+          value = value.trim();
           setPreview(null);
           setImportNotice("");
-          setMessage("Reading link…");
+          setMessage("");
+          setPreviewing(true);
           const request = ++previewRequest.current;
           try {
             const spotify = extractSpotifyUrl(value),
@@ -1703,12 +1892,14 @@ function LibraryScreens({ owner }: { owner: string }) {
               return;
             }
             const next = info || (await previewLink(value));
-            if (request === previewRequest.current) {
+            if (mounted.current && request === previewRequest.current) {
               setPreview({ ...next, url: info?.url || sc || value });
               setMessage("");
             }
           } catch (error) {
-            if (request === previewRequest.current) throw error;
+            if (mounted.current && request === previewRequest.current) throw error;
+          } finally {
+            if (mounted.current && request === previewRequest.current) setPreviewing(false);
           }
           return;
         }
@@ -1729,7 +1920,13 @@ function LibraryScreens({ owner }: { owner: string }) {
           openChoice({ title: picked.title, url: picked.source, origin: "catalog" });
           return;
         }
-        if (verb === "deleteTrack" && list?.own && item) {
+        if (
+          verb === "deleteTrack" &&
+          view === "list" &&
+          list?.own &&
+          item &&
+          list.track_ids.includes(id)
+        ) {
           if (list.id === "saved" && catalog.saved.includes(id)) {
             if (lists.some((p) => p.own && p.id !== "saved" && p.track_ids.includes(id))) {
               await setPlaylistOnly(owner, id, true);
@@ -1745,6 +1942,7 @@ function LibraryScreens({ owner }: { owner: string }) {
             const { error } = await removeFromPlaylist(list.id, id);
             if (error) throw error;
           }
+          setMessage("Removed from " + list.name);
           refresh();
           return;
         }
