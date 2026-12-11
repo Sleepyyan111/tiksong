@@ -176,11 +176,12 @@ static NSString *activityLine(NSString *title, NSString *artist) {
   discordpp::Activity activity;
   activity.SetName("Nova");
   activity.SetType(discordpp::ActivityTypes::Listening);
-  activity.SetDetails(line.UTF8String);
+  // Keep the listening card's title and subtitle separate from the compact status.
+  activity.SetDetails("Nova");
+  activity.SetState(line.UTF8String);
   activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Name);
   discordpp::ActivityAssets assets;
   assets.SetLargeImage("https://cdn.discordapp.com/app-icons/1581002436875653192/acffd9056cfb458ede9520c24f24b49a.png?size=512");
-  assets.SetLargeText("Nova");
   activity.SetAssets(assets);
   _sending = YES;
   NSUInteger generation = _session;
