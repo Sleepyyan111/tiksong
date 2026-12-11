@@ -8,6 +8,38 @@
 #import "StaffDashboard.h"
 #import "TrackLinks.h"
 
+// UIKit can request cells synchronously while a new screen is being laid out.
+static NSArray *TSTableRows(NSDictionary *screen) {
+  if ([screen[@"profile"] isKindOfClass:NSDictionary.class]) return @[];
+  NSArray *rows = screen[@"rows"];
+  return [rows isKindOfClass:NSArray.class] ? rows : @[];
+}
+
+static NSDictionary *TSTableRow(NSArray *rows, NSIndexPath *index) {
+  if (index.length != 2 || index.section != 0 || (NSUInteger)index.row >= rows.count) return nil;
+  id row = rows[index.row];
+  return [row isKindOfClass:NSDictionary.class] ? row : nil;
+}
+
+// Volume feedback changes one scalar. Updating its existing control preserves the drag.
+static NSNumber *TSChangedVolume(NSArray *before, NSArray *after) {
+  if (before.count != after.count) return nil;
+  NSNumber *volume = nil;
+  for (NSUInteger i = 0; i < after.count; i++) {
+    NSDictionary *old = before[i], *row = after[i];
+    if ([old isEqual:row]) continue;
+    if (volume || ![row isKindOfClass:NSDictionary.class] ||
+        ![row[@"kind"] isEqual:@"slider"] || ![row[@"action"] isEqual:@"volume"] ||
+        ![row[@"value"] isKindOfClass:NSNumber.class]) return nil;
+    NSMutableDictionary *copy = [row mutableCopy];
+    if (![old isKindOfClass:NSDictionary.class]) return nil;
+    copy[@"value"] = old[@"value"];
+    if (![copy isEqual:old]) return nil;
+    volume = row[@"value"];
+  }
+  return volume;
+}
+
 static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angle) {
   CGAffineTransform translation = CGAffineTransformMakeTranslation(offset, 0);
   if (mini) {
@@ -28,7 +60,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                              UIColorPickerViewControllerDelegate,
                              UIAdaptivePresentationControllerDelegate,
                              PHPickerViewControllerDelegate>
-@property(nonatomic, strong) NSDictionary *model, *headerKey;
+@property(nonatomic, strong) NSDictionary *model, *tableScreen, *headerKey;
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) UILabel *notice, *elapsed, *remaining;
 @property(nonatomic, strong) UILabel *noticeDetail;
@@ -1497,6 +1529,15 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (void)render:(NSDictionary *)model {
   [self loadViewIfNeeded];
   NSDictionary *previous = self.model;
+  BOOL moved = ![previous[@"page"] isEqual:model[@"page"]],
+       tabChanged = ![previous[@"tab"] isEqual:model[@"tab"]],
+       accountChanged = previous && ![model[@"owner"] isEqual:previous[@"owner"]];
+  if (previous && (moved || accountChanged)) {
+    if (moved && !accountChanged && previous[@"page"])
+      self.offsets[previous[@"page"]] = @(self.table.contentOffset.y);
+    // endEditing: can synchronously ask for a cell from the outgoing screen.
+    [self.view endEditing:YES];
+  }
   self.model = model;
   BOOL styled = ![model[@"preferences"] isEqual:previous[@"preferences"]];
   if (styled) {
@@ -1529,16 +1570,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                                    error:nil];
     });
   }
-  BOOL moved = ![previous[@"page"] isEqual:model[@"page"]],
-       tabChanged = ![previous[@"tab"] isEqual:model[@"tab"]];
-  if (moved && previous[@"page"]) {
-    self.offsets[previous[@"page"]] = @(self.table.contentOffset.y);
-    [self.view endEditing:YES];
-  }
   BOOL full = [model[@"page"] isEqual:@"player"] || [model[@"page"] isEqual:@"queue"];
   BOOL locked = [model[@"page"] isEqual:@"signin"] || [model[@"blocked"] boolValue];
   self.chrome.hidden = full || locked;
-  BOOL accountChanged = previous && ![model[@"owner"] isEqual:previous[@"owner"]];
   BOOL staffClosed = [previous[@"staffPreviewTarget"] length] &&
                      ![previous[@"staffPreviewTarget"] isEqual:model[@"staffPreviewTarget"]];
   if (staffClosed || accountChanged) self.staffDraft = self.staffOriginalName = nil;
@@ -1629,22 +1663,30 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   self.dockSpace.hidden = !mini || full || locked;
   self.table.contentInset = UIEdgeInsetsMake(0, 0, self.dockSpace.hidden ? 12 : 82, 0);
   self.table.verticalScrollIndicatorInsets = self.table.contentInset;
-  BOOL rowsChanged = ![previous[@"rows"] isEqual:model[@"rows"]];
-  BOOL playerModes = full && (![previous[@"shuffle"] isEqual:model[@"shuffle"]] ||
-                              ![previous[@"repeat"] isEqual:model[@"repeat"]]);
-  if (staffScreen && rowsChanged && !moved && !styled && [model[@"staffPreviewTarget"] length] &&
-      [self.table numberOfRowsInSection:0] == [previous[@"rows"] count] &&
-      [model[@"staffPreviewTarget"] isEqual:previous[@"staffPreviewTarget"]])
-    [self updateStaffRowsFrom:previous[@"rows"] to:model[@"rows"]];
-  else if (moved || styled || playerModes || (rowsChanged && !self.volumeSlider.tracking))
-    [self.table reloadData];
+  NSDictionary *presented = self.tableScreen;
+  NSArray *before = TSTableRows(presented), *after = TSTableRows(model);
+  BOOL rowsChanged = ![before isEqual:after];
+  BOOL playerModes = full && (![presented[@"shuffle"] isEqual:model[@"shuffle"]] ||
+                              ![presented[@"repeat"] isEqual:model[@"repeat"]]);
+  BOOL reset = !presented || moved || styled || playerModes || accountChanged;
+  NSNumber *volume = !reset && full && rowsChanged ? TSChangedVolume(before, after) : nil;
+  if (!reset && staffScreen && rowsChanged && [model[@"staffPreviewTarget"] length] &&
+      [model[@"staffPreviewTarget"] isEqual:presented[@"staffPreviewTarget"]] &&
+      [self.table numberOfRowsInSection:0] == (NSInteger)before.count) {
+    [self updateStaffRowsFrom:before to:after screen:model];
+  } else {
+    // No layout or other UIKit calls between publishing new rows and reloading.
+    self.tableScreen = model;
+    if (reset || (rowsChanged && !volume)) [self.table reloadData];
+    else if (volume && !self.volumeSlider.tracking) self.volumeSlider.value = volume.floatValue;
+  }
   if (self.revealStaff && [self.revealStaff isEqual:model[@"staffPreviewTarget"]]) {
     NSUInteger detail =
-        [model[@"rows"] indexOfObjectPassingTest:^BOOL(NSDictionary *r, NSUInteger i, BOOL *stop) {
+        [after indexOfObjectPassingTest:^BOOL(NSDictionary *r, NSUInteger i, BOOL *stop) {
           return [r[@"kind"] isEqual:@"staffDetail"];
         }];
     self.revealStaff = nil;
-    if (detail != NSNotFound)
+    if (detail != NSNotFound && detail < (NSUInteger)[self.table numberOfRowsInSection:0])
       [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:detail inSection:0]
                         atScrollPosition:UITableViewScrollPositionTop
                                 animated:!UIAccessibilityIsReduceMotionEnabled()];
@@ -1822,10 +1864,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 }
 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
-  if ([self.model[@"profile"] isKindOfClass:NSDictionary.class]) return 0;
-  return [self.model[@"rows"] count];
+  return section == 0 ? TSTableRows(self.tableScreen).count : 0;
 }
-- (void)updateStaffRowsFrom:(NSArray *)before to:(NSArray *)after {
+- (void)updateStaffRowsFrom:(NSArray *)before to:(NSArray *)after screen:(NSDictionary *)screen {
   // Keep the username field and its selection alive while the song list arrives.
   NSInteger common = MIN(before.count, after.count);
   NSMutableArray *reload = [NSMutableArray array], *insert = [NSMutableArray array],
@@ -1839,6 +1880,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [insert addObject:[NSIndexPath indexPathForRow:i inSection:0]];
   [UIView performWithoutAnimation:^{
     [self.table beginUpdates];
+    self.tableScreen = screen;
     [self.table deleteRowsAtIndexPaths:remove withRowAnimation:UITableViewRowAnimationNone];
     [self.table insertRowsAtIndexPaths:insert withRowAnimation:UITableViewRowAnimationNone];
     [self.table reloadRowsAtIndexPaths:reload withRowAnimation:UITableViewRowAnimationNone];
@@ -1846,9 +1888,10 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   }];
 }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)index {
-  NSString *k = self.model[@"rows"][index.row][@"kind"];
+  NSArray *rows = TSTableRows(self.tableScreen);
+  NSString *k = TSTableRow(rows, index)[@"kind"];
   if ([k hasPrefix:@"staff"])
-    return TSStaffRowHeight(k, index.row + 1 == [self.model[@"rows"] count]);
+    return TSStaffRowHeight(k, index.row + 1 == (NSInteger)rows.count);
   if ([k isEqual:@"saved"]) return 120;
   if ([k isEqual:@"playlist"] || [k isEqual:@"destination"]) return 72;
   if ([k isEqual:@"section"]) return 53;
@@ -1915,14 +1958,22 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   [line addArrangedSubview:arrow];
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
-  NSDictionary *r = self.model[@"rows"][index.row];
+  NSArray *rows = TSTableRows(self.tableScreen);
+  NSDictionary *r = TSTableRow(rows, index);
+  if (!r || (self.model != self.tableScreen && ![self.tableScreen[@"owner"] isEqual:self.model[@"owner"]])) {
+    UITableViewCell *empty = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    empty.backgroundColor = UIColor.clearColor;
+    empty.userInteractionEnabled = NO;
+    empty.accessibilityElementsHidden = YES;
+    return empty;
+  }
   NSString *kind = r[@"kind"], *action = r[@"action"], *title = r[@"title"];
   UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"classic"]
                               ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                                         reuseIdentifier:@"classic"];
   for (UIView *v in cell.contentView.subviews) [v removeFromSuperview];
   cell.backgroundColor =
-      [self.model[@"page"] isEqual:@"player"] ? UIColor.clearColor : TSBackground();
+      [self.tableScreen[@"page"] isEqual:@"player"] ? UIColor.clearColor : TSBackground();
   cell.selectionStyle =
       action.length ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
   UIView *selected = [UIView new];
@@ -1952,13 +2003,14 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       username.leftView = prefix;
       username.autocapitalizationType = UITextAutocapitalizationTypeNone;
       username.autocorrectionType = UITextAutocorrectionTypeNo;
-      username.enabled = ![r[@"controls"][0][@"disabled"] boolValue];
+      NSDictionary *rename = [r[@"controls"] firstObject];
+      username.enabled = [rename[@"action"] length] && ![rename[@"disabled"] boolValue];
       [username addTarget:self
                     action:@selector(editStaffName:)
           forControlEvents:UIControlEventEditingChanged];
     }
     __weak NativeLibrary *owner = self;
-    TSFillStaffRow(cell, r, index.row + 1 == [self.model[@"rows"] count], [self accent], photo,
+    TSFillStaffRow(cell, r, index.row + 1 == (NSInteger)rows.count, [self accent], photo,
                    username, ^(NSDictionary *control, NSString *value) {
                      [owner.view endEditing:YES];
                      [owner performRow:control value:value];
@@ -1992,7 +2044,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                 @[
                   @"shuffle", @"skip-back", [title isEqual:@"Pause"] ? @"pause" : @"play",
                   @"skip-forward",
-                  [self.model[@"repeat"] isEqual:@"one"] ? @"repeat-one" : @"repeat"
+                  [self.tableScreen[@"repeat"] isEqual:@"one"] ? @"repeat-one" : @"repeat"
                 ],
             *actions = @[ @"shuffle", @"previous", @"toggle", @"next", @"repeat" ];
     for (int i = 0; i < 5; i++) {
@@ -2011,7 +2063,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       } else if (i == 0 || i == 4) {
         UIButtonConfiguration *c = b.configuration;
         BOOL lit =
-            i == 0 ? [self.model[@"shuffle"] boolValue] : ![self.model[@"repeat"] isEqual:@"off"];
+            i == 0 ? [self.tableScreen[@"shuffle"] boolValue] : ![self.tableScreen[@"repeat"] isEqual:@"off"];
         c.baseForegroundColor = lit ? [self accent] : TSMuted();
         b.configuration = c;
         if (lit) {
@@ -2132,7 +2184,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [line addArrangedSubview:spinner];
   }
   BOOL compact = self.table.bounds.size.width < 395;
-  if (track && [self.model[@"page"] hasPrefix:@"list:"]) {
+  if (track && [self.tableScreen[@"page"] hasPrefix:@"list:"]) {
     NSString *song = r[@"art"];
     line.spacing = compact ? 4 : 6;
     CGFloat width = compact ? 28 : 34;
@@ -2197,8 +2249,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
   return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
+  NSDictionary *r = TSTableRow(TSTableRows(self.tableScreen), index);
+  if (self.tableScreen != self.model || !r) return;
   [table deselectRowAtIndexPath:index animated:YES];
-  NSDictionary *r = self.model[@"rows"][index.row];
   if ([r[@"kind"] isEqual:@"staffUser"]) {
     [self.view endEditing:YES];
     self.revealStaff = [r[@"selected"] boolValue] ? nil : [r[@"action"] substringFromIndex:5];
@@ -2243,8 +2296,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (NSArray<UIDragItem *> *)tableView:(UITableView *)table
         itemsForBeginningDragSession:(id<UIDragSession>)session
                          atIndexPath:(NSIndexPath *)index {
-  NSDictionary *r = self.model[@"rows"][index.row];
-  if (![r[@"canMove"] boolValue]) return @[];
+  NSDictionary *r = TSTableRow(TSTableRows(self.tableScreen), index);
+  if (self.tableScreen != self.model || ![r[@"canMove"] boolValue] || ![r[@"art"] length]) return @[];
   UIDragItem *drag = [[UIDragItem alloc]
       initWithItemProvider:[[NSItemProvider alloc] initWithObject:(NSString *)r[@"art"]]];
   drag.localObject = r[@"art"];
@@ -2253,8 +2306,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
 - (UITableViewDropProposal *)tableView:(UITableView *)table
                   dropSessionDidUpdate:(id<UIDropSession>)session
               withDestinationIndexPath:(NSIndexPath *)dest {
-  BOOL valid = session.localDragSession && dest && dest.row < [self.model[@"rows"] count] &&
-               [self.model[@"rows"][dest.row][@"canMove"] boolValue];
+  BOOL valid = self.tableScreen == self.model && session.localDragSession &&
+               [TSTableRow(TSTableRows(self.tableScreen), dest)[@"canMove"] boolValue];
   return [[UITableViewDropProposal alloc]
       initWithDropOperation:valid ? UIDropOperationMove : UIDropOperationCancel
                      intent:UITableViewDropIntentInsertAtDestinationIndexPath];
@@ -2263,11 +2316,12 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     performDropWithCoordinator:(id<UITableViewDropCoordinator>)coordinator {
   NSIndexPath *dest = coordinator.destinationIndexPath;
   id<UITableViewDropItem> item = coordinator.items.firstObject;
-  if (!dest || !item.sourceIndexPath || dest.row >= [self.model[@"rows"] count]) return;
-  NSDictionary *r = self.model[@"rows"][dest.row];
-  if (![r[@"canMove"] boolValue]) return;
+  if (self.tableScreen != self.model) return;
+  NSArray *rows = TSTableRows(self.tableScreen);
+  NSDictionary *source = TSTableRow(rows, item.sourceIndexPath), *r = TSTableRow(rows, dest);
   NSString *song = item.dragItem.localObject;
-  if (!song) return;
+  if (![source[@"canMove"] boolValue] || ![r[@"canMove"] boolValue] ||
+      ![song isEqual:source[@"art"]] || ![r[@"art"] length]) return;
   [coordinator dropItem:item.dragItem toRowAtIndexPath:dest];
   [self act:[@"moveTrack:" stringByAppendingString:song] value:r[@"art"]];
 }
