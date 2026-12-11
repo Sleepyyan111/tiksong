@@ -14,9 +14,13 @@ def verify(ipa):
             raise ValueError("IPA archive checksum failed")
         verify_bundle(archive, root, "TikSong")
         verify_bundle(archive, root + "PlugIns/TikSongShare.appex/", "TikSongShare")
+        for name in archive.namelist():
+            if name.startswith(root + "Frameworks/") and name.endswith(".framework/Info.plist"):
+                info = plistlib.loads(archive.read(name))
+                verify_bundle(archive, name[:-len("Info.plist")], info["CFBundleExecutable"], framework=True)
 
 
-def verify_bundle(archive, root, executable):
+def verify_bundle(archive, root, executable, framework=False):
     binary = archive.read(root + executable)
     resources = archive.read(root + "_CodeSignature/CodeResources")
     info = archive.read(root + "Info.plist")
@@ -42,11 +46,12 @@ def verify_bundle(archive, root, executable):
         pos = hashes + slot * width
         if hashlib.sha256(data).digest() != directory[pos:pos + width]:
             raise ValueError(f"CodeDirectory hash mismatch at slot {slot}")
-    xml = signature[entries[5]:]
-    ent = plistlib.loads(xml[8:struct.unpack_from(">I", xml, 4)[0]])
-    if "group.app.tiksong.player" not in ent.get("com.apple.security.application-groups", []):
-        raise ValueError(f"Missing share group in {executable}")
-    check(xml[:struct.unpack_from(">I", xml, 4)[0]], -5)
+    if not framework:
+        xml = signature[entries[5]:]
+        ent = plistlib.loads(xml[8:struct.unpack_from(">I", xml, 4)[0]])
+        if "group.app.tiksong.player" not in ent.get("com.apple.security.application-groups", []):
+            raise ValueError(f"Missing share group in {executable}")
+        check(xml[:struct.unpack_from(">I", xml, 4)[0]], -5)
     check(info, -1)
     check(resources, -3)
     for i in range(pages):
@@ -55,8 +60,9 @@ def verify_bundle(archive, root, executable):
     if executable == "TikSong" and "device.html" not in files:
         raise ValueError("The offline player is missing from the resource seal")
     for name, metadata in files.items():
-        if "cdhash" in metadata and name == "PlugIns/TikSongShare.appex":
-            continue  # The extension's own CodeDirectory is verified separately.
+        if "cdhash" in metadata and (name == "PlugIns/TikSongShare.appex" or
+                                     (name.startswith("Frameworks/") and name.endswith(".framework"))):
+            continue  # Nested code is verified separately.
         if hashlib.sha256(archive.read(root + name)).digest() != metadata["hash2"]:
             raise ValueError(f"Resource checksum mismatch for {name}")
     print(f"Verified {pages} ARM64 code pages, Info.plist and {len(files)} sealed resources.")

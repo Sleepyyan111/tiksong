@@ -1,4 +1,5 @@
 #import "NativeLibrary.h"
+#import "DiscordPresence.h"
 #import <AVKit/AVKit.h>
 #import <PhotosUI/PhotosUI.h>
 #import "ClassicStyle.h"
@@ -880,6 +881,10 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                       }]];
   [self presentViewController:a animated:YES completion:nil];
 }
+- (void)refreshDiscordSettings {
+  if ([self.model[@"page"] isEqual:@"settings"] && ![self.model[@"blocked"] boolValue])
+    [self buildHeader];
+}
 - (void)buildHeader {
   self.header = [UIView new];
   self.head = TSStack(YES, 0);
@@ -996,7 +1001,10 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     self.settingsAccent = [self accent];
     [self add:[self label:@"PREFERENCES" size:11 weight:700 muted:YES] gap:4];
     [self add:[self label:@"Settings" size:34 weight:750 muted:NO] gap:20];
-    [self add:TSPreferences(m, self.settingsAccent, self.table.bounds.size.width - 40,
+    NSMutableDictionary *settings = [m mutableCopy];
+    settings[@"discordButton"] = self.discord.buttonTitle;
+    settings[@"discordStatus"] = self.discord.statusText;
+    [self add:TSPreferences(settings, self.settingsAccent, self.table.bounds.size.width - 40,
                             ^(NSString *key, NSString *value) {
                               if ([key isEqual:@"picker"]) {
                                 UIColorPickerViewController *picker =
@@ -1005,7 +1013,9 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
                                 picker.selectedColor = [owner playerColor];
                                 picker.delegate = owner;
                                 [owner presentViewController:picker animated:YES completion:nil];
-                              } else if ([key isEqual:@"logout"])
+                              } else if ([key isEqual:@"discord"])
+                                [owner.discord toggleSharing];
+                              else if ([key isEqual:@"logout"])
                                 [owner act:@"logout" value:nil];
                               else if ([key isEqual:@"seconds"])
                                 [owner act:@"fadeTime"
@@ -1539,6 +1549,8 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
     [self.view endEditing:YES];
   }
   self.model = model;
+  [self.discord useAccount:([model[@"blocked"] boolValue] || [model[@"page"] isEqual:@"signin"])
+                            ? nil : model[@"owner"]];
   BOOL styled = ![model[@"preferences"] isEqual:previous[@"preferences"]];
   if (styled) {
     TSSetPreferences(model[@"preferences"]);

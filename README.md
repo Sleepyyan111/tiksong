@@ -33,6 +33,8 @@ The mobile library checks GitHub Releases on launch, on return to the foreground
 
 Run `bun install --frozen-lockfile` from the project root. Both packaging scripts rebuild the player with Node and Vite. Each takes Python 3 and writes to `dist/mobile`.
 
+For either iOS build, download the standalone Discord Social SDK from the [Developer Portal](https://discord.com/developers/applications/1581002436875653192/social-sdk/downloads), extract the archive, and point `NOVA_DISCORD_SDK` at the extracted directory. Nova 2.7.0 uses SDK 1.11.25595.
+
 - **Android** — Set `ANDROID_HOME` to an Android SDK installation containing platform 36 or newer and Build Tools. Set `JAVA_HOME` to a JDK (tested with 21), then run `python mobile/android/build.py`. The first build creates a signing key and its password under `~/.tiksong/android/`. Keep a private backup of both files to sign compatible updates.
 - **iOS on macOS** — With Xcode selected, run `python3 mobile/ios/build.py` for a re-signable IPA. For a device-provisioned IPA, supply `--identity "Apple Development: …" --profile /path/to/app.mobileprovision --share-profile /path/to/share.mobileprovision --bundle-id your.registered.app.id`. Both profiles must include the target device and the group `group.app.tiksong.player`. The extension uses the app bundle identifier followed by `.Share`.
 - **iOS cross-build** — Set `IPHONEOS_SDK` to an iPhoneOS SDK (tested with 16.5), `CLANG` and `LLD` to LLVM executables with Darwin support, and `RCODESIGN` to the apple-codesign executable. Run `python mobile/ios/build.py`. The script verifies the executable page hashes and bundled resources before writing the IPA.

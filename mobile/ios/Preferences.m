@@ -242,6 +242,17 @@ UIStackView *TSPreferences(NSDictionary *model, UIColor *accent, CGFloat width,
          Pair(@"Import quality", Segments(@[ @"Highest", @"Standard" ], @[ @"high", @"standard" ],
                                           @"quality", prefs, change)));
   [stack setCustomSpacing:24 afterView:play];
+  if ([model[@"owner"] length] && [model[@"discordButton"] length]) {
+    [stack addArrangedSubview:Caption(@"Discord")];
+    UIStackView *presence = Card();
+    [stack addArrangedSubview:presence];
+    UIButton *button = Pill(model[@"discordButton"], NO, accent, ^{ change(@"discord", @""); });
+    AddRow(presence, Pair(@"Listening activity", button));
+    UILabel *status = TSLabel(model[@"discordStatus"], 13, 500, TSMuted());
+    status.numberOfLines = 0;
+    AddRow(presence, status);
+    [stack setCustomSpacing:24 afterView:presence];
+  }
   [stack addArrangedSubview:Caption(@"Account")];
   UIStackView *account = Card();
   [stack addArrangedSubview:account];

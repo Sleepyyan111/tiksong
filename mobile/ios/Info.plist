@@ -7,6 +7,12 @@
   <key>CFBundleIdentifier</key><string>app.tiksong.player</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Nova</string>
+  <key>NovaDiscordApplicationID</key><string>1581002436875653192</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>Discord account linking</string>
+    <key>CFBundleURLSchemes</key><array><string>discord-1581002436875653192</string></array>
+  </dict></array>
+  <key>LSApplicationQueriesSchemes</key><array><string>discord</string></array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
   <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon60</string></array></dict></dict>

@@ -52,6 +52,8 @@ static double Seconds(CMTime time) {
 - (instancetype)init {
   if ((self = [super init])) {
     self.player = [AVPlayer new];
+    [self.player addObserver:self forKeyPath:@"timeControlStatus"
+                     options:NSKeyValueObservingOptionNew context:NULL];
     self.volume = 1;
     self.online = YES;
     self.repeatMode = @"off";
@@ -167,7 +169,15 @@ static double Seconds(CMTime time) {
   [self.engine evaluateJavaScript:[NSString stringWithFormat:@"window.tsAudioState?.(%@)", json]
                 completionHandler:nil];
 }
+- (void)updateListening {
+  if (!self.listeningChanged) return;
+  BOOL playing = self.wantsPlay && !self.held && self.player.currentItem &&
+                 self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying;
+  NSDictionary *song = playing ? self.song : nil;
+  self.listeningChanged(self.owner, song[@"title"], song[@"artist"]);
+}
 - (void)nowPlaying {
+  [self updateListening];
   NSDictionary *song = self.song;
   if (!song) {
     MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil;
@@ -240,6 +250,10 @@ static double Seconds(CMTime time) {
                         change:(NSDictionary *)change
                        context:(void *)context {
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (object == self.player && [key isEqual:@"timeControlStatus"]) {
+      [self updateListening];
+      return;
+    }
     if (object != self.player.currentItem) return;
     if (self.player.currentItem.status == AVPlayerItemStatusFailed) {
       self.problem =
@@ -665,6 +679,7 @@ static double Seconds(CMTime time) {
 }
 - (void)dealloc {
   [NSNotificationCenter.defaultCenter removeObserver:self];
+  [_player removeObserver:self forKeyPath:@"timeControlStatus"];
   if (_clock) [_player removeTimeObserver:_clock];
   if (_player.currentItem) [_player.currentItem removeObserver:self forKeyPath:@"status"];
   for (NSArray *pair in _remoteTargets.allValues) [pair[0] removeTarget:pair[1]];

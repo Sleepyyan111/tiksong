@@ -4,6 +4,7 @@
 #import "BrowserLogin.h"
 #import "NativeLibrary.h"
 #import "NativeAudio.h"
+#import "DiscordPresence.h"
 #import "ShareInbox.h"
 #import <AVFoundation/AVAudioSession.h>
 
@@ -67,6 +68,11 @@ static NSString *const UpdateSource = @"https://github.com/Sleepyyan111/tiksong/
     [config.userContentController addScriptMessageHandlerWithReply:self.library contentWorld:WKContentWorld.pageWorld name:@"novaSoundCloudSearch"];
     [config.userContentController addScriptMessageHandlerWithReply:self.library contentWorld:WKContentWorld.pageWorld name:@"novaTrackLink"];
     self.audio=[NativeAudio new];
+    self.library.discord = [NovaDiscordPresence new];
+    self.library.discord.settingsChanged = ^{ [owner.library refreshDiscordSettings]; };
+    self.audio.listeningChanged = ^(NSString *account, NSString *title, NSString *artist) {
+        [owner.library.discord updatePlaybackForAccount:account title:title artist:artist];
+    };
     self.library.audio=self.audio;
     [config.userContentController addScriptMessageHandlerWithReply:self.audio contentWorld:WKContentWorld.pageWorld name:@"tikSongAudio"];
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
