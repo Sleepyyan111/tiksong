@@ -6,6 +6,7 @@
 #import "PlayerGeometry.h"
 #import "Preferences.h"
 #import "StaffDashboard.h"
+#import "TrackLinks.h"
 
 static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angle) {
   CGAffineTransform translation = CGAffineTransformMakeTranslation(offset, 0);
@@ -398,10 +399,19 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       didReceiveScriptMessage:(WKScriptMessage *)message
                  replyHandler:(void (^)(id, NSString *))reply {
   WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
+  BOOL allowed = message.frameInfo.mainFrame && [origin.protocol isEqual:@"https"] &&
+                 [origin.host isEqual:@"tiksong.lovable.app"] && [self.model[@"owner"] length] &&
+                 ![self.model[@"blocked"] boolValue] && [self.model[@"online"] boolValue];
+  if ([message.name isEqual:@"novaTrackLink"]) {
+    if (!allowed || ![message.body isKindOfClass:NSDictionary.class]) {
+      reply(nil, @"Connect and sign in to open track links.");
+      return;
+    }
+    TSHandleTrackLink(message.body, reply);
+    return;
+  }
   NSString *query = [message.body isKindOfClass:NSString.class] ? message.body : nil;
-  if (!message.frameInfo.mainFrame || ![origin.protocol isEqual:@"https"] ||
-      ![origin.host isEqual:@"tiksong.lovable.app"] || ![self.model[@"owner"] length] ||
-      ![self.model[@"importForm"] boolValue] || ![self.model[@"online"] boolValue] ||
+  if (!allowed || (![self.model[@"importForm"] boolValue] && ![self.model[@"page"] isEqual:@"versions"]) ||
       ![self.model[@"importMode"] isEqual:@"soundcloud"] || query.length < 2 ||
       query.length > 120) {
     reply(nil, @"Open SoundCloud search in Import to find tracks.");
@@ -1206,7 +1216,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       entry.layoutMarginsRelativeArrangement = YES;
       entry.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4, 4, 4, 8);
       TSRound(entry, 18);
-      self.linkField = [self field:@"Paste TikTok or SoundCloud link" value:self.draftLink];
+      self.linkField = [self field:@"Paste a song link" value:self.draftLink];
       self.linkField.keyboardType = UIKeyboardTypeURL;
       self.linkField.autocapitalizationType = UITextAutocapitalizationTypeNone;
       self.linkField.autocorrectionType = UITextAutocorrectionTypeNo;
@@ -1222,7 +1232,7 @@ static void TSSetDragPose(UIView *track, BOOL mini, CGFloat offset, CGFloat angl
       });
       [entry addArrangedSubview:paste];
       [self add:entry gap:14];
-      UIButton *preview = TSButton(@"Preview sound", nil, @"Preview sound", YES);
+      UIButton *preview = TSButton(@"Preview link", nil, @"Preview link", YES);
       TSHeight(preview, 48);
       TSRound(preview, 17);
       preview.enabled = online;

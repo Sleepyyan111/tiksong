@@ -62,7 +62,7 @@ def main():
         shutil.copyfile(icons / "Lucide-LICENSE.txt", app / "Lucide-LICENSE.txt")
         targets = [
             (extension, "TikSongShare", ["ShareViewController", "ShareInbox"], ["UIKit", "Foundation"], args.share_profile),
-            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "NativeLibrary", "ClassicStyle", "Preferences", "NativeAudio", "StaffDashboard"],
+            (app, "TikSong", ["TikSong", "BrowserLogin", "ShareInbox", "TrackLinks", "NativeLibrary", "ClassicStyle", "Preferences", "NativeAudio", "StaffDashboard"],
              ["UIKit", "Foundation", "WebKit", "MediaPlayer", "AVFoundation", "AVKit", "CoreMedia", "AVFAudio", "QuartzCore", "CoreGraphics", "CoreText", "PhotosUI", "SafariServices"], args.profile),
         ]
         for bundle, executable, sources, libraries, profile_path in targets:

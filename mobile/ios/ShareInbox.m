@@ -34,7 +34,12 @@ NSString *TikSongSharedLink(NSString *text) {
     static NSRegularExpression *regex;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        regex = [NSRegularExpression regularExpressionWithPattern:@"https?://(?:(?:www\\.|m\\.)?tiktok\\.com/@[\\w.-]+/(?:video|photo)/[0-9]+|(?:vm|vt)\\.tiktok\\.com/[\\w-]+/?|(?:www\\.)?tiktok\\.com/t/[\\w-]+/?|m\\.tiktok\\.com/v/[0-9]+)" options:NSRegularExpressionCaseInsensitive error:nil];
+        regex = [NSRegularExpression regularExpressionWithPattern:
+            @"https?://(?:(?:www\\.|m\\.)?tiktok\\.com/@[\\w.-]+/(?:video|photo)/[0-9]+|(?:vm|vt)\\.tiktok\\.com/[\\w-]+/?|(?:www\\.)?tiktok\\.com/t/[\\w-]+/?|m\\.tiktok\\.com/v/[0-9]+|"
+             "(?:www\\.|m\\.)?soundcloud\\.com/(?!search/|discover/|sets/)[\\w-]+/(?!sets\\b)[\\w-]+/?(?=[?#\\s),.\\]]|$)|"
+             "(?:on\\.soundcloud\\.com|spotify\\.link)/[\\w-]+/?(?=[?#\\s),.\\]]|$)|"
+             "open\\.spotify\\.com/(?:intl-[a-z]{2,3}/)?(?:embed/)?track/[a-z0-9]{22}/?(?=[?#\\s),.\\]]|$))"
+            options:NSRegularExpressionCaseInsensitive error:nil];
     });
     NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, MIN(text.length, 16384))];
     if (!match) return nil;
@@ -42,5 +47,8 @@ NSString *TikSongSharedLink(NSString *text) {
     NSURLComponents *parts = [NSURLComponents componentsWithString:url];
     NSString *path = parts.percentEncodedPath;
     if ([path hasSuffix:@"/"]) path = [path substringToIndex:path.length - 1];
-    return [NSString stringWithFormat:@"https://%@%@", parts.host.lowercaseString, path];
+    NSString *host = parts.host.lowercaseString;
+    if ([host isEqual:@"open.spotify.com"]) path = [@"/track/" stringByAppendingString:path.lastPathComponent];
+    if ([host isEqual:@"www.soundcloud.com"] || [host isEqual:@"m.soundcloud.com"]) host = @"soundcloud.com";
+    return [NSString stringWithFormat:@"https://%@%@", host, path];
 }

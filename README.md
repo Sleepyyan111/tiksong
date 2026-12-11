@@ -14,7 +14,11 @@ On iPhone, UIKit draws the library, search, playlists and player. AVPlayer plays
 
 **Song** opens your playlists in the 1.11.0 layout. Search at the top finds songs, artists and playlists. Signed-in listeners can also find public TikTok and SoundCloud songs imported by anyone, including songs only in Saved. These results use the public source and omit the saving account and private playlist memberships. Tap a result to add it to your own **Saved** playlist. After syncing, the same library opens offline. Songs without downloads stay visible in grey, and playlist playback skips them. Use the download button beside a song or between **Play** and **Shuffle** to download a playlist.
 
-Share a TikTok link to the Nova share extension, then open **Import** and select **Save shared sound**. Links stay on the device until imported. **Profile → Settings** includes cover-matched colors and the playback fade. Android 1.11.0 remains available as a separate download.
+Paste a TikTok, SoundCloud or Spotify track link in **Import** or share it to Nova on iPhone. Choose a playlist or create one. For Spotify and SoundCloud uploads that can't be saved as audio, **Choose a version** offers the original link and searches for other recordings. Check the artist and duration before picking a recording to play in Nova. Nova never substitutes another upload automatically.
+
+Original links open in Spotify or SoundCloud and need a connection. They sync privately to your Nova account and stay private even in a public playlist. The audio queue and offline downloads skip these links. Spotify links support individual tracks only.
+
+**Profile → Settings** includes cover-matched colors and the playback fade. Android 1.11.0 remains available as a separate download.
 
 The iPhone and iPad package is `dist/mobile/Nova-resign.ipa` (iOS/iPadOS 16.4 or later). It contains an ARM64 device executable. Sign it for your device using your Apple account. On Windows, AltServer supports selecting a local IPA from its **Sideload .ipa** menu while holding Shift. [AltServer setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) · [IPA sideloading](https://faq.altstore.io/release-notes/altserver)
 

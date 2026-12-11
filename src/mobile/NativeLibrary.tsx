@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import { supabase } from "../integrations/supabase/client";
 import { IPhonePlayerProvider, clearIPhoneQueue, usesIPhonePlayer } from "./iphone-player";
 import { usePlayer } from "../lib/player";
@@ -8,7 +8,7 @@ import { usePeople } from "./native-people";
 import { useDashboard } from "./native-dashboard";
 import { avatarSrc, type PublicProfile } from "../lib/library";
 import { addToPlaylist, createPlaylist, removeFromPlaylist, setSaved } from "../lib/library";
-import { formatTime } from "../lib/tiktok-url";
+import { extractSoundCloudUrl, extractSpotifyUrl, formatTime } from "../lib/tiktok-url";
 import type { Track } from "../lib/tracks";
 import {
   fetchCatalog,
@@ -33,6 +33,14 @@ import {
 import { downloadActivity, isDownloading, type DownloadBatch } from "./download-activity";
 import { useImportSearch } from "./use-import-search";
 import { useSoundCloudSearch } from "./soundcloud-search";
+import {
+  inspectLink,
+  openOriginal,
+  useVersions,
+  versionQuery,
+  type MusicLink,
+} from "./music-links";
+import { mergeLinks, useLinkedSongs } from "./linked-songs";
 import { importLink, previewLink, type ImportPreview } from "./native-import";
 import { pendingPlaylistOnly, setPlaylistOnly } from "./saved-membership";
 import { useReleaseUpdate } from "./use-release-update";
@@ -62,6 +70,9 @@ type PlaylistChoice = {
   title: string;
   url: string;
   trackId?: string;
+  link?: MusicLink;
+  sound?: MusicLink | undefined;
+  sharedUrl?: string | undefined;
   origin: "song" | "catalog" | "soundcloud" | "preview" | "shared" | "link";
 };
 const row = (title: string, action: string, sub = ""): Row => ({
@@ -104,6 +115,8 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
   const [importMode, setImportMode] = useState<"link" | "soundcloud">("link");
   const [soundCloudQuery, setSoundCloudQuery] = useState("");
+  const [source, setSource] = useState<{ song: MusicLink; sharedUrl?: string | undefined }>();
+  const [unavailable, setUnavailable] = useState<MusicLink>();
   const [choice, setChoice] = useState<PlaylistChoice | null>(null);
   const activeChoice = useRef<PlaylistChoice | null>(null);
   const [savingImport, setSavingImport] = useState(false);
@@ -249,10 +262,15 @@ function LibraryScreens({ owner }: { owner: string }) {
     };
   }, [owner, network, epoch]);
   const availableOnline = network && connected;
+  const linked = useLinkedSongs(owner, availableOnline && !blocked, epoch);
+  const versions = view === "versions" ? source?.song : undefined;
   const cloud = useSoundCloudSearch(
-    soundCloudQuery,
-    stack.includes("import") && importMode === "soundcloud" && availableOnline && !blocked,
+    versions ? versionQuery(versions) : soundCloudQuery,
+    (!!versions || (stack.includes("import") && importMode === "soundcloud")) &&
+      availableOnline &&
+      !blocked,
   );
+  const alternatives = useVersions(versions, cloud.result?.tracks);
   const socialScreen = ["people", "person", "library", "search"].includes(view ?? "");
   const peopleTerm = view === "people" ? peopleQuery : query;
   const people = usePeople(
@@ -314,13 +332,15 @@ function LibraryScreens({ owner }: { owner: string }) {
     }
     const lists: Collection[] = [
       { id: "saved", name: "Saved", own: true, track_ids: [...saved] },
-      ...catalog.lists,
+      ...catalog.lists.map((p) => ({ ...p, track_ids: [...p.track_ids] })),
     ];
+    mergeLinks(lists, songs, linked.links);
     return { downloads, songs, lists };
-  }, [dl.offline, catalog, owner, connected]);
+  }, [dl.offline, catalog, owner, connected, linked.links]);
   const list = lists.find((l) => l.id === arg),
     song = songs.get(arg);
   const editable = !!list?.own && list.id !== "saved";
+  const external = linked.links.find((t) => t.id === arg);
   const playlistArt = (p: Collection) =>
     covers[p.id] ? coverKey(covers[p.id]!) : p.track_ids[0] || "";
   const activePlaylist =
@@ -426,6 +446,11 @@ function LibraryScreens({ owner }: { owner: string }) {
           setStack((s) => (s.at(-1) === "options:" + id ? s.slice(0, -1) : s));
         }
       }
+      if (removing)
+        await linked.remove(id).catch(() => {
+          if (mounted.current)
+            setMessage("Playlist deleted. Some private links could not be cleared.");
+        });
       if (oldCover && (newCover || removing))
         await removeCover(owner, oldCover, shared).catch(() => {
           if (mounted.current)
@@ -443,18 +468,70 @@ function LibraryScreens({ owner }: { owner: string }) {
   function openChoice(next: PlaylistChoice) {
     if (!availableOnline || operation.current || activeChoice.current) return;
     activeChoice.current = next;
+    setUnavailable(undefined);
     setChoice(next);
     setMessage("");
     setImportNotice("");
     push("pickPlaylist");
+  }
+  function showVersions(song: MusicLink, sharedUrl?: string) {
+    activeChoice.current = null;
+    setChoice(null);
+    setUnavailable(undefined);
+    setSource({ song, sharedUrl });
+    setMessage("");
+    setImportNotice("");
+    setStack((s) => [...s.filter((p) => p !== "versions" && p !== "pickPlaylist"), "versions"]);
+  }
+  async function prepareSound(
+    url: string,
+    fallback: MusicLink | undefined,
+    origin: PlaylistChoice["origin"],
+  ) {
+    const request = ++previewRequest.current;
+    setMessage("Checking track…");
+    // A slow public metadata lookup shouldn't block a normal SoundCloud import.
+    const song = await (
+      extractSoundCloudUrl(url) && fallback
+        ? Promise.race([
+            inspectLink(url),
+            new Promise<MusicLink>((resolve) => setTimeout(() => resolve(fallback), 3500)),
+          ])
+        : inspectLink(url)
+    ).catch(() => fallback);
+    if (!mounted.current || request !== previewRequest.current) return;
+    setMessage("");
+    const sharedUrl = origin === "shared" ? url : undefined;
+    const copy =
+      song?.provider === "SoundCloud" &&
+      ownTracks.find((t) => extractSoundCloudUrl(t.source_url || "") === song.url);
+    if (copy) {
+      openChoice({ title: copy.title, url: copy.source_url, origin, trackId: copy.id, sharedUrl });
+      return;
+    }
+    if (song?.restricted || song?.provider === "Spotify") {
+      showVersions(song, sharedUrl);
+      return;
+    }
+    if (extractSpotifyUrl(url))
+      throw new Error("Couldn't read Spotify. Share a public track link.");
+    openChoice({
+      title: song?.title || url,
+      url: song?.url || url,
+      sound: song,
+      sharedUrl,
+      origin,
+    });
   }
   async function saveToPlaylist(destination: Pick<Collection, "id" | "name"> | null, newName = "") {
     const request = activeChoice.current;
     if (!request || operation.current || !availableOnline || (!destination && !newName)) return;
     operation.current = true;
     setSavingImport(true);
+    setUnavailable(undefined);
     setMessage("");
     setImportNotice("Adding to " + (destination?.name ?? newName) + "…");
+    let importingAudio = false;
     try {
       if (!destination) {
         const { data, error } = await createPlaylist(newName);
@@ -470,37 +547,66 @@ function LibraryScreens({ owner }: { owner: string }) {
           }));
       }
       const saved = destination.id === "saved";
-      const existing = songs.get(request.trackId || "");
-      // A shared track can be linked directly into a playlist. Saving a copy in
-      // the listener's own library uses the normal account-scoped importer.
-      const imported =
-        existing && (!saved || existing.audio_path.startsWith(owner + "/"))
-          ? { id: existing.id, duplicate: true }
-          : await importLink(request.url, settings.quality);
-      if (saved) {
-        await setPlaylistOnly(owner, imported.id, false);
+      const sc = extractSoundCloudUrl(request.url);
+      const existing =
+        songs.get(request.trackId || "") ||
+        (sc ? ownTracks.find((t) => extractSoundCloudUrl(t.source_url || "") === sc) : undefined);
+      if (request.link) {
+        await linked.save(destination.id, request.link);
       } else {
-        if (!imported.duplicate || pendingPlaylistOnly(owner, imported.id))
-          await setPlaylistOnly(owner, imported.id, true);
-        const { error } = await addToPlaylist(destination.id, imported.id);
-        if (error) throw error;
+        // A shared track can be linked directly into a playlist. Saving a copy in
+        // the listener's own library uses the normal account-scoped importer.
+        importingAudio = !!sc;
+        const imported =
+          existing && (!saved || existing.audio_path.startsWith(owner + "/"))
+            ? { id: existing.id, duplicate: true }
+            : await importLink(request.url, settings.quality);
+        importingAudio = false;
+        if (saved) {
+          await setPlaylistOnly(owner, imported.id, false);
+        } else {
+          if (!imported.duplicate || pendingPlaylistOnly(owner, imported.id))
+            await setPlaylistOnly(owner, imported.id, true);
+          const { error } = await addToPlaylist(destination.id, imported.id);
+          if (error) throw error;
+        }
       }
       if (!mounted.current) return;
-      if (request.origin === "shared") {
-        window.tikSongFinishShare?.(request.url);
-        setShared((links) => links.filter((url) => url !== request.url));
+      const sharedUrl =
+        request.sharedUrl || (request.origin === "shared" ? request.url : undefined);
+      if (sharedUrl) {
+        window.tikSongFinishShare?.(sharedUrl);
+        setShared((links) => links.filter((url) => url !== sharedUrl));
       }
-      if (request.origin === "preview") setPreview((p) => (p?.url === request.url ? null : p));
+      if (request.origin === "preview") setPreview(null);
       if (request === activeChoice.current) {
         activeChoice.current = null;
         setChoice(null);
-        const note = "Added to " + destination.name;
+        const note = (request.link ? "Link added to " : "Added to ") + destination.name;
         setMessage(note);
         setImportNotice(note);
-        setStack((s) => s.filter((page) => page !== "pickPlaylist"));
+        setStack((s) => s.filter((page) => page !== "pickPlaylist" && page !== "versions"));
       }
-    } catch {
-      if (mounted.current && request === activeChoice.current)
+    } catch (error) {
+      if (mounted.current && request === activeChoice.current && importingAudio) {
+        const message = error instanceof Error ? error.message : "";
+        if (/too many imports|sign in again/i.test(message)) setImportNotice(message);
+        else {
+          setUnavailable(
+            request.sound || {
+              provider: "SoundCloud",
+              url: request.url,
+              title: request.title,
+              artist: "",
+            },
+          );
+          setImportNotice(
+            /preview|download|private|blocked/i.test(message)
+              ? "Full audio is unavailable for this upload."
+              : "Couldn't import this upload. Retry or choose a different version.",
+          );
+        }
+      } else if (mounted.current && request === activeChoice.current)
         setImportNotice(
           "Couldn’t add to " + (destination?.name ?? newName) + ". Select the playlist to retry.",
         );
@@ -512,11 +618,16 @@ function LibraryScreens({ owner }: { owner: string }) {
       }
     }
   }
-  const playable = (t: Track) => downloads.has(t.id) || Boolean(availableOnline && t.audioUrl);
+  const playable = useCallback(
+    (t: Track) =>
+      !t.id.startsWith("link-") && (downloads.has(t.id) || Boolean(availableOnline && t.audioUrl)),
+    [downloads, availableOnline],
+  );
+  const { current: currentTrack, restoreTrack } = player;
   useEffect(() => {
-    if (!blocked && !player.current && player.restoreTrack)
-      player.restoreTrack([...songs.values()].filter(playable));
-  }, [blocked, player.current, player.restoreTrack, songs, downloads, availableOnline]);
+    if (!blocked && !currentTrack && restoreTrack)
+      restoreTrack([...songs.values()].filter(playable));
+  }, [blocked, currentTrack, restoreTrack, songs, playable]);
   const artist = (t: Track) => t.artist || t.creator || "Nova";
   const count = (n: number) => n + (n === 1 ? " track" : " tracks");
   const listRow = (p: Collection): Row => ({
@@ -527,26 +638,42 @@ function LibraryScreens({ owner }: { owner: string }) {
     isPublic: !!p.isPublic,
     art: playlistArt(p),
   });
-  const songRow = (t: Track): Row => ({
-    kind: "track",
-    title: t.title,
-    sub: artist(t) + " · " + formatTime(t.duration ?? 0),
-    action: "play:" + t.id,
-    art: t.id,
-    disabled: !playable(t),
-    more: "song:" + t.id,
-    downloaded: downloads.has(t.id),
-    downloading: isDownloading(dl.jobs[t.id]),
-    online: availableOnline,
-    canEdit: !!(view === "list" && list?.own && availableOnline && !t.id.startsWith("device-")),
-    canMove:
-      view === "list" &&
-      list?.id === "saved" &&
-      !listFilter &&
-      !deviceOnly &&
-      availableOnline &&
-      catalog.saved.includes(t.id),
-  });
+  const songRow = (t: Track): Row =>
+    t.id.startsWith("link-")
+      ? {
+          kind: "preview",
+          title: t.title,
+          art: t.id,
+          action: "openLink:" + t.id,
+          more: "song:" + t.id,
+          sub: (extractSpotifyUrl(t.source_url) ? "Spotify" : "SoundCloud") + " ↗ · " + artist(t),
+          disabled: !availableOnline,
+        }
+      : {
+          kind: "track",
+          title: t.title,
+          sub: artist(t) + " · " + formatTime(t.duration ?? 0),
+          action: "play:" + t.id,
+          art: t.id,
+          disabled: !playable(t),
+          more: "song:" + t.id,
+          downloaded: downloads.has(t.id),
+          downloading: isDownloading(dl.jobs[t.id]),
+          online: availableOnline,
+          canEdit: !!(
+            view === "list" &&
+            list?.own &&
+            availableOnline &&
+            !t.id.startsWith("device-")
+          ),
+          canMove:
+            view === "list" &&
+            list?.id === "saved" &&
+            !listFilter &&
+            !deviceOnly &&
+            availableOnline &&
+            catalog.saved.includes(t.id),
+        };
   const here = useMemo(
     () =>
       page.startsWith("list:") && list
@@ -637,6 +764,24 @@ function LibraryScreens({ owner }: { owner: string }) {
       rows.push(row("No matches", "", "Try another search or turn off On this device."));
     if (visible.length > limit) rows.push(row("Show more songs", "more"));
     if (!here.length) rows.push(row("No songs yet", "", "Find songs in Search or import a link."));
+  } else if (view === "song" && song && external) {
+    title = song.title;
+    subtitle = artist(song);
+    heroes = [song.id];
+    const origin = stack.at(-2)?.split(":")[1];
+    rows.push(
+      {
+        ...row("Open in " + external.provider, "openLink:" + arg, "Online only"),
+        disabled: !availableOnline,
+      },
+      { ...row("Find a playable version", "findVersion:" + arg), disabled: !availableOnline },
+      { ...row("Add link to playlist…", "copyLink:" + arg), disabled: !availableOnline },
+    );
+    if (origin && linked.links.some((s) => s.id === arg && s.playlist === origin))
+      rows.push({
+        ...row("Remove link from playlist", "removeLink:" + arg),
+        disabled: !availableOnline,
+      });
   } else if (view === "song" && song) {
     title = song.title;
     subtitle = artist(song);
@@ -690,10 +835,19 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
   } else if (view === "pickPlaylist" && choice) {
     title = "Add to playlist";
-    subtitle = choice.title;
+    subtitle =
+      choice.title + (choice.link ? " · Private link · Opens in " + choice.link.provider : "");
+    if (unavailable) {
+      rows.push({
+        ...row("Choose another version", "recoverAudio", "Or keep the original SoundCloud link"),
+        icon: "magnifying-glass",
+      });
+    }
     const ownCopy = ownTracks.find((t) => t.id === choice.trackId || t.source_url === choice.url);
     for (const p of lists.filter((l) => l.own)) {
-      const alreadyAdded = p.track_ids.some((id) => id === choice.trackId || id === ownCopy?.id);
+      const alreadyAdded = choice.link
+        ? linked.links.some((s) => s.playlist === p.id && s.url === choice.link?.url)
+        : p.track_ids.some((id) => id === choice.trackId || id === ownCopy?.id);
       rows.push({
         ...row(
           p.name,
@@ -710,6 +864,73 @@ function LibraryScreens({ owner }: { owner: string }) {
       prompt: "Playlist name",
       disabled: !availableOnline || savingImport,
     });
+  } else if (view === "versions" && versions) {
+    title = "Choose a version";
+    subtitle =
+      versions.provider === "Spotify"
+        ? "Save the Spotify link or choose audio to play in Nova."
+        : "Keep the original link or choose another upload to play in Nova.";
+    rows.push(
+      {
+        ...row(
+          versions.title,
+          "",
+          [versions.artist, versions.duration && formatTime(versions.duration)]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+        kind: "preview",
+        art: "source-" + versions.url.split("/").slice(-2).join("-"),
+      },
+      {
+        ...row(
+          "Save " + versions.provider + " link…",
+          "saveOriginal",
+          "Opens in " + versions.provider + " · Online only",
+        ),
+        icon: "link-simple",
+        disabled: !availableOnline,
+      },
+    );
+    const local = ownTracks.filter((t) => matches(t.title, versions.title)).slice(0, 3);
+    if (local.length)
+      rows.push(
+        { kind: "section", title: "In your library", action: "" },
+        ...local.map((t) => ({
+          ...row(t.title, "add:" + t.id, artist(t) + " · " + formatTime(t.duration || 0)),
+          kind: "cloudResult",
+          art: t.id,
+          disabled: !availableOnline,
+        })),
+      );
+    rows.push({ kind: "section", title: "SoundCloud versions", action: "" });
+    if (!availableOnline) rows.push({ ...row("Connect to look for versions.", ""), kind: "hint" });
+    else if (cloud.result?.error)
+      rows.push(row("Try search again", "cloudRetry", cloud.result.error));
+    else if (!alternatives) rows.push({ ...row("Checking available versions…", ""), kind: "hint" });
+    else if (!alternatives.length)
+      rows.push({ ...row("No other versions found.", ""), kind: "hint" });
+    else
+      for (const hit of alternatives) {
+        const duration = hit.duration || hit.info?.duration;
+        rows.push({
+          ...row(
+            hit.title,
+            "version:" + hit.url,
+            [
+              hit.artist,
+              duration && formatTime(duration),
+              hit.info?.downloadable && "Downloads enabled",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+          kind: "cloudResult",
+          art: hit.art,
+        });
+      }
+    if (availableOnline)
+      rows.push(row("Search SoundCloud manually", "manualSearch", versions.title));
   } else if (view === "catalog" && picked) {
     title = picked.title;
     subtitle = picked.artist + " · " + picked.provider;
@@ -729,6 +950,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     );
   } else if (view === "import") {
     title = "Import audio";
+    if (importMode === "link") subtitle = "TikTok, SoundCloud or Spotify track links";
     if (importMode === "soundcloud") {
       if (!availableOnline)
         rows.push({ ...row("Connect to search SoundCloud.", ""), kind: "hint" });
@@ -744,7 +966,11 @@ function LibraryScreens({ owner }: { owner: string }) {
         else {
           for (const hit of cloud.result.tracks) {
             rows.push({
-              ...row(hit.title, "importResult:" + hit.url, hit.artist),
+              ...row(
+                hit.title,
+                "importResult:" + hit.url,
+                hit.artist + (hit.duration ? " · " + formatTime(hit.duration) : ""),
+              ),
               kind: "cloudResult",
               art: hit.art,
               disabled: savingImport,
@@ -771,7 +997,11 @@ function LibraryScreens({ owner }: { owner: string }) {
       );
     for (const url of importMode === "link" ? shared : [])
       rows.push({
-        ...row("Add shared sound to playlist…", "shared:" + url, url),
+        ...row(
+          extractSpotifyUrl(url) ? "Import Spotify track…" : "Add shared sound to playlist…",
+          "shared:" + url,
+          url,
+        ),
         disabled: !owner || !availableOnline || savingImport,
       });
   } else if (view === "profile") {
@@ -934,7 +1164,7 @@ function LibraryScreens({ owner }: { owner: string }) {
           }
         : null,
     importForm: view === "import" && !!owner && !blocked,
-    importMode: view === "import" ? importMode : "",
+    importMode: view === "import" ? importMode : versions ? "soundcloud" : "",
     neighbors: view === "player" ? [neighbor(-1), neighbor(1)] : [],
     canSkip: player.queue.length > 1,
     shuffle: player.shuffle,
@@ -956,15 +1186,16 @@ function LibraryScreens({ owner }: { owner: string }) {
       dl.storageError ||
       message,
   };
-  const elapsed = Math.floor(player.time);
+  const elapsed = Math.floor(player.time),
+    currentId = currentTrack?.id;
   useEffect(() => {
-    if (player.current)
+    if (currentId)
       send({
         progress: player.duration ? elapsed / player.duration : 0,
         elapsed: formatTime(elapsed),
         remaining: "-" + formatTime(Math.max(0, player.duration - elapsed)),
       });
-  }, [elapsed, player.duration, page, player.current?.id]);
+  }, [elapsed, player.duration, page, currentId]);
   const serial = JSON.stringify(screen, (key, v) =>
     key === "value" && typeof v === "number" ? Math.round(v * 100) / 100 : v,
   );
@@ -978,6 +1209,7 @@ function LibraryScreens({ owner }: { owner: string }) {
     const receive = (links: string[]) => {
       setShared(links);
       if (links.length) {
+        previewRequest.current++;
         activeChoice.current = null;
         setChoice(null);
         setImportNotice("");
@@ -995,6 +1227,12 @@ function LibraryScreens({ owner }: { owner: string }) {
   host.tsNative = {
     refresh: () => send({ screen: JSON.parse(snapshot.current) }),
     art: (id, large) => {
+      if (id.startsWith("source-") && source) {
+        const link = source.song;
+        if (link.coverUrl) artwork(id, link.coverUrl, large, owner);
+        else letterArtwork(id, link.artist || link.title, large, owner);
+        return;
+      }
       if (id.startsWith("playlist-")) {
         const p = catalog.lists.find((l) => covers[l.id] && coverKey(covers[l.id]!) === id);
         if (p?.ownerId && network)
@@ -1050,6 +1288,10 @@ function LibraryScreens({ owner }: { owner: string }) {
         id = idx < 0 ? "" : action.slice(idx + 1);
       const item = songs.get(id);
       const run = async () => {
+        if (["tab", "back", "importMode", "cloudQuery"].includes(verb)) {
+          previewRequest.current++;
+          setMessage("");
+        }
         if ((verb === "back" && view === "pickPlaylist") || verb === "tab") {
           activeChoice.current = null;
           setChoice(null);
@@ -1107,6 +1349,70 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (blocked) return;
+        if (availableOnline && view === "pickPlaylist" && verb === "recoverAudio" && unavailable) {
+          showVersions(unavailable, choice?.sharedUrl);
+          return;
+        }
+        if (availableOnline && versions && view === "versions") {
+          if (verb === "saveOriginal") {
+            openChoice({
+              title: versions.title,
+              url: versions.url,
+              origin: "preview",
+              link: versions,
+              sharedUrl: source?.sharedUrl,
+            });
+            return;
+          }
+          if (verb === "version") {
+            const hit = alternatives?.find((h) => h.url === id);
+            if (hit)
+              openChoice({
+                title: hit.title,
+                url: hit.url,
+                origin: "soundcloud",
+                sharedUrl: source?.sharedUrl,
+                sound: hit.info || { ...hit, provider: "SoundCloud", coverUrl: hit.cover },
+              });
+            return;
+          }
+          if (verb === "cloudRetry") {
+            cloud.retry();
+            return;
+          }
+          if (verb === "manualSearch") {
+            setSoundCloudQuery(versions.title.slice(0, 120));
+            setImportMode("soundcloud");
+            setStack(["import"]);
+            return;
+          }
+        }
+        if (availableOnline && id.startsWith("link-") && item) {
+          const song = linked.links.find((t) => t.id === id);
+          if (!song) return;
+          if (verb === "openLink") {
+            if (player.playing) player.toggle();
+            await openOriginal(song);
+            return;
+          }
+          if (verb === "findVersion") {
+            showVersions(song);
+            return;
+          }
+          if (verb === "copyLink") {
+            openChoice({ title: song.title, url: song.url, link: song, origin: "song" });
+            return;
+          }
+          if (verb === "removeLink" && view === "song" && id === arg) {
+            const origin = stack.at(-2)?.split(":")[1];
+            if (origin && lists.some((p) => p.own && p.id === origin)) {
+              await linked.remove(origin, id);
+              back();
+              setMessage("Link removed");
+            }
+            return;
+          }
+        }
         if (
           verb === "openSoundCloud" &&
           availableOnline &&
@@ -1138,7 +1444,13 @@ function LibraryScreens({ owner }: { owner: string }) {
           }
         }
         if (verb === "add" && item && !item.id.startsWith("device-")) {
-          openChoice({ title: item.title, url: item.source_url, trackId: item.id, origin: "song" });
+          openChoice({
+            title: item.title,
+            url: item.source_url,
+            trackId: item.id,
+            origin: "song",
+            sharedUrl: versions ? source?.sharedUrl : undefined,
+          });
           return;
         }
         if (view === "pickPlaylist" && (verb === "choosePlaylist" || verb === "newDestination")) {
@@ -1371,13 +1683,28 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "preview") {
+          setPreview(null);
           setImportNotice("");
           setMessage("Reading link…");
           const request = ++previewRequest.current;
           try {
-            const next = await previewLink(value);
+            const spotify = extractSpotifyUrl(value),
+              sc = extractSoundCloudUrl(value);
+            if (!spotify && /(?:open\.spotify\.com\/|spotify:)/i.test(value))
+              throw new Error("Paste a Spotify song link. Albums and playlists aren't supported.");
+            const info = spotify
+              ? await inspectLink(spotify)
+              : sc
+                ? await inspectLink(sc).catch(() => undefined)
+                : undefined;
+            if (!mounted.current || request !== previewRequest.current) return;
+            if (info && (info.provider === "Spotify" || info.restricted)) {
+              showVersions(info);
+              return;
+            }
+            const next = info || (await previewLink(value));
             if (request === previewRequest.current) {
-              setPreview({ ...next, url: value });
+              setPreview({ ...next, url: info?.url || sc || value });
               setMessage("");
             }
           } catch (error) {
@@ -1386,6 +1713,19 @@ function LibraryScreens({ owner }: { owner: string }) {
           return;
         }
         if (verb === "saveHit" && view === "catalog" && picked) {
+          if (extractSoundCloudUrl(picked.source)) {
+            await prepareSound(
+              picked.source,
+              {
+                provider: "SoundCloud",
+                title: picked.title,
+                artist: picked.artist,
+                url: picked.source,
+              },
+              "catalog",
+            );
+            return;
+          }
           openChoice({ title: picked.title, url: picked.source, origin: "catalog" });
           return;
         }
@@ -1461,6 +1801,39 @@ function LibraryScreens({ owner }: { owner: string }) {
             verb === "importResult"
               ? cloud.result?.tracks.find((track) => track.url === url)
               : null;
+          if (extractSpotifyUrl(url) || extractSoundCloudUrl(url)) {
+            const fallback: MusicLink | undefined = hit
+              ? {
+                  provider: "SoundCloud",
+                  title: hit.title,
+                  artist: hit.artist,
+                  url: hit.url,
+                  coverUrl: hit.cover,
+                  duration: hit.duration,
+                }
+              : verb === "savePreview" && preview
+                ? {
+                    provider: "SoundCloud",
+                    title: preview.title,
+                    artist: preview.artist || "",
+                    url,
+                    coverUrl: preview.coverUrl || undefined,
+                    duration: preview.duration || undefined,
+                  }
+                : undefined;
+            await prepareSound(
+              url,
+              fallback,
+              hit
+                ? "soundcloud"
+                : verb === "shared"
+                  ? "shared"
+                  : verb === "savePreview"
+                    ? "preview"
+                    : "link",
+            );
+            return;
+          }
           openChoice({
             title: hit?.title || (verb === "savePreview" ? preview?.title : "") || url,
             url,

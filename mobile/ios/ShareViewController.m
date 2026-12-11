@@ -52,7 +52,7 @@
     else [self read:offers index:0];
 }
 - (void)read:(NSArray *)offers index:(NSUInteger)i {
-    if (i >= offers.count) { [self finish:@"No TikTok link found" detail:@"Share a video or photo link from TikTok to import its sound."]; return; }
+    if (i >= offers.count) { [self finish:@"No track link found" detail:@"Share a Spotify or SoundCloud track, or a TikTok video or photo."]; return; }
     NSArray *offer = offers[i];
     [offer[0] loadItemForTypeIdentifier:offer[1] options:nil completionHandler:^(id value, NSError *error) {
         NSString *text = nil;
@@ -67,7 +67,7 @@
     NSURL *directory = TikSongShareDirectory();
     NSString *filename = [NSString stringWithFormat:@"%013lld-%@.link", (long long)(NSDate.date.timeIntervalSince1970 * 1000), NSUUID.UUID.UUIDString];
     if (directory && [url writeToURL:[directory URLByAppendingPathComponent:filename] atomically:YES encoding:NSUTF8StringEncoding error:nil])
-        [self finish:@"Link ready in Nova" detail:@"Open Nova to preview the sound and add it to Saved."];
+        [self finish:@"Link ready in Nova" detail:@"Open Nova to choose a version and a playlist."];
     else [self finish:@"Couldn’t keep this link" detail:@"Open Nova and paste the link in Import. Your installation needs the app group for sharing."];
 }
 - (void)finish:(NSString *)title detail:(NSString *)message {

@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 
-type SoundCloudTrack = { url: string; title: string; artist: string; cover: string; art: string };
+export type SoundCloudTrack = {
+  url: string;
+  title: string;
+  artist: string;
+  cover: string;
+  art: string;
+  duration?: number | undefined;
+};
 type Result = { query: string; tracks: SoundCloudTrack[]; error: string };
 
 // Read the publicly displayed Tracks panel without loading its scripts or images.
@@ -21,7 +28,11 @@ export function readSoundCloudResults(markup: string): SoundCloudTrack[] {
     const src = link.querySelector("img")?.getAttribute("src") || "";
     const cover = /^https:\/\/i\d+\.sndcdn\.com\/[\w.-]+$/.test(src) ? src : "";
     const art = cover ? "sc-" + cover.slice(cover.lastIndexOf("/") + 1).replace(/\./g, "_") : "";
-    if (!tracks.has(url)) tracks.set(url, { url, title, artist, cover, art });
+    const clock = Array.from(link.querySelectorAll('[class*="MetadataLabel"]'))
+      .map((node) => node.textContent?.trim())
+      .find((text) => text && /^(?:\d+:)?\d+:\d{2}$/.test(text));
+    const duration = clock?.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+    if (!tracks.has(url)) tracks.set(url, { url, title, artist, cover, art, duration });
   }
   if (
     !tracks.size &&
