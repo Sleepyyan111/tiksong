@@ -177,7 +177,7 @@ static NSString *activityLine(NSString *title, NSString *artist) {
   activity.SetName("Nova");
   activity.SetType(discordpp::ActivityTypes::Listening);
   activity.SetDetails(line.UTF8String);
-  activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Details);
+  activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Name);
   discordpp::ActivityAssets assets;
   assets.SetLargeImage("https://cdn.discordapp.com/app-icons/1581002436875653192/acffd9056cfb458ede9520c24f24b49a.png?size=512");
   assets.SetLargeText("Nova");
