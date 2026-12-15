@@ -50,7 +50,12 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
-      if (new URL(request.url).pathname === "/api/music/search") {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/music/soundcloud") {
+        const { soundCloudRequest } = await import("./lib/soundcloud-api.server");
+        return await soundCloudRequest(request);
+      }
+      if (path === "/api/music/search") {
         const { searchImports } = await import("./lib/import-search.server");
         return await searchImports(request);
       }

@@ -10,8 +10,10 @@ import { resolveTikTok, type Resolved } from "@/lib/tiktok-resolve";
 import { supabase } from "@/integrations/supabase/client";
 import { extractSoundCloudUrl, extractTikTokUrl, formatTime } from "@/lib/tiktok-url";
 import { Button } from "@/components/ui/button";
+import { importHandoff } from "@/lib/import-handoff";
 
 export const Route = createFileRoute("/_authenticated/import")({
+  validateSearch: importHandoff,
   head: () => ({
     meta: [
       { title: "Import audio — tiksong" },
@@ -41,7 +43,8 @@ function ImportPage() {
   const doImport = useServerFn(importTikTok);
   const scPreview = useServerFn(previewSoundCloud);
   const scImport = useServerFn(importSoundCloud);
-  const [text, setText] = useState("");
+  const { url: initialUrl } = Route.useSearch();
+  const [text, setText] = useState(initialUrl ?? "");
   const [stage, setStage] = useState<"idle" | "reading" | "preview" | "saving" | "done">("idle");
   const [data, setData] = useState<Preview | null>(null);
   const [err, setErr] = useState<string | null>(null);

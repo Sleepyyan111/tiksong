@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/react-router";
 import { useRouteMotion } from "@/lib/route-motion";
 import { supabase } from "@/integrations/supabase/client";
+import { importHandoff } from "@/lib/import-handoff";
 import { PlayerProvider } from "@/lib/player";
 import { DownloadsProvider } from "@/lib/downloads";
 import { useQuery } from "@tanstack/react-query";
@@ -9,9 +10,9 @@ import { BottomNav, MiniPlayer, NowPlaying } from "@/components/player-ui";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     const { data } = await supabase.auth.getUser();
-    if (!data.user) throw redirect({ to: "/auth" });
+    if (!data.user) throw redirect({ to: "/auth", search: location.pathname === "/import" ? importHandoff(location.search) : {} });
     return { user: data.user };
   },
   component: Layout,

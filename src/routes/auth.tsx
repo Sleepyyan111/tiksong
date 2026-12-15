@@ -5,8 +5,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { importHandoff } from "@/lib/import-handoff";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: importHandoff,
   head: () => ({
     meta: [
       { title: "Sign in — tiksong" },
@@ -22,16 +24,21 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const nav = useNavigate();
+  const { url } = Route.useSearch();
+  const returnUrl = () => url
+    ? new URL("/import?" + new URLSearchParams({ url }), window.location.origin).href
+    : window.location.origin;
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => data.session && nav({ to: "/" }));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => s && nav({ to: "/" }));
+    const openLibrary = () => url ? nav({ to: "/import", search: { url }, replace: true }) : nav({ to: "/" });
+    supabase.auth.getSession().then(({ data }) => data.session && openLibrary());
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => s && openLibrary());
     return () => data.subscription.unsubscribe();
-  }, [nav]);
+  }, [nav, url]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,14 +46,14 @@ function AuthPage() {
     const res =
       mode === "in"
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
+        : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: returnUrl() } });
     setBusy(false);
     if (res.error) { toast.error(res.error.message); return; }
     if (mode === "up" && !res.data.session) toast.success("Check your email to confirm your account.");
   };
 
   const google = async () => {
-    const r = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+    const r = await lovable.auth.signInWithOAuth("google", { redirect_uri: returnUrl() });
     if (r.error) toast.error(String(r.error.message ?? r.error));
   };
 
