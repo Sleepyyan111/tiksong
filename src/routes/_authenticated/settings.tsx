@@ -1,3 +1,5 @@
+import { signOutBrowser } from "@/lib/browser-library";
+import { NativeDownloads } from "@/components/native-downloads";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
@@ -9,9 +11,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
     meta: [
-      { title: "Settings — tiksong" },
+      { title: "Settings — Nova" },
       { name: "description", content: "Theme, playback and account settings." },
-      { property: "og:title", content: "Settings — tiksong" },
+      { property: "og:title", content: "Settings — Nova" },
       { property: "og:description", content: "Theme, playback and account settings." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -128,9 +130,13 @@ function SettingsPage() {
       </Group>
       <p className="mt-2 px-1 type-meta">Audio is saved at the best quality TikTok provides. On iPhone, keep playback started from the app for lock-screen controls.</p>
 
+      <Group title="Apps">
+        <NativeDownloads />
+      </Group>
+
       <Group title="Account">
         <Row label="Signed in as"><span className="type-meta truncate">{email}</span></Row>
-        <button onClick={async () => { await supabase.auth.signOut(); nav({ to: "/auth" }); }} className="w-full px-4 py-3 text-left type-body text-destructive">
+        <button onClick={async () => { await signOutBrowser(); nav({ to: "/auth" }); }} className="w-full px-4 py-3 text-left type-body text-destructive">
           Log out
         </button>
       </Group>

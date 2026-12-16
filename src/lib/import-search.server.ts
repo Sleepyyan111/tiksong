@@ -1,3 +1,5 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "../integrations/supabase/types";
 import { supabaseAdmin } from "../integrations/supabase/client.server";
 
 export function catalogSource(
@@ -70,15 +72,58 @@ async function publicSound(raw: string): Promise<Hit | null> {
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
+
+const catalogOrigin = "https://tiksong.lovable.app";
+const limitedScope = "library-and-public-playlists";
+
+async function managedCatalog(words: string[], offset: number, token: string) {
+  const url = new URL("/api/music/search", catalogOrigin);
+  url.searchParams.set("q", words.join(" "));
+  url.searchParams.set("offset", String(offset));
+  try {
+    const response = await fetch(url, {
+      headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+      redirect: "error", signal: AbortSignal.timeout(6000),
+    });
+    if (!response.headers.get("content-type")?.includes("application/json")) return null;
+    if (response.status === 401) return json({ error: "Sign in to search" }, 401);
+    if (response.status === 403 || response.status === 429)
+      return json({ error: "Catalog unavailable" }, response.status);
+    if (!response.ok) return null;
+    const page = await response.json();
+    if (!Array.isArray(page?.songs) || page.songs.length > 20 ||
+        (page.next !== null && (!Number.isSafeInteger(page.next) || page.next <= offset))) return null;
+    const songs: Hit[] = [];
+    for (const hit of page.songs) {
+      if (typeof hit?.source !== "string" || typeof hit.title !== "string" || typeof hit.artist !== "string")
+        return null;
+      const source = catalogSource(hit.source);
+      if (!source || hit.provider !== source.provider) return null;
+      songs.push({ source: source.url, provider: source.provider, title: hit.title, artist: hit.artist });
+    }
+    return json({ songs, next: page.next, ...(page.scope === limitedScope && { scope: limitedScope }) });
+  } catch {
+    return null;
+  }
+}
+
 export async function searchImports(request: Request) {
   if (request.method !== "GET") return json({ error: "Use GET" }, 405);
   const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) return json({ error: "Sign in to search" }, 401);
-  const { data: auth, error: authError } = await supabaseAdmin.auth.getUser(token);
+  const limited = !process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  const url = process.env["SUPABASE_URL"], key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (limited && (!url || !key || key.startsWith("sb_secret_")))
+    return json({ error: "Catalog unavailable" }, 503);
+  const db = limited ? createClient<Database>(url!, key!, {
+    global: { headers: { Authorization: "Bearer " + token } },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  }) : supabaseAdmin;
+  const { data: auth, error: authError } = await db.auth.getUser(token);
   if (authError || !auth.user) return json({ error: "Sign in to search" }, 401);
-  const status = await supabaseAdmin.rpc("is_banned", { _user_id: auth.user.id });
-  if (status.error || status.data)
-    return json({ error: "Catalog unavailable" }, status.error ? 503 : 403);
+  const status = await db.rpc("is_banned", { _user_id: auth.user.id });
+  if (status.error || status.data !== false)
+    return json({ error: "Catalog unavailable" }, status.data === true ? 403 : 503);
   const params = new URL(request.url).searchParams;
   const words = (params.get("q") || "")
     .normalize("NFKC")
@@ -90,8 +135,12 @@ export async function searchImports(request: Request) {
   const offset = Number(params.get("offset") || 0);
   if (words.join("").length < 2 || !Number.isSafeInteger(offset) || offset < 0)
     return json({ songs: [], next: null });
+  if (limited && new URL(request.url).origin !== catalogOrigin) {
+    const shared = await managedCatalog(words, offset, token);
+    if (shared) return shared;
+  }
   const size = 20;
-  let query = supabaseAdmin.from("tracks").select("source_url").eq("removed", false);
+  let query = db.from("tracks").select("source_url").eq("removed", false);
   for (const word of words)
     query = query.or(
       "title.ilike.*" + word + "*,artist.ilike.*" + word + "*,creator.ilike.*" + word + "*",
@@ -116,5 +165,6 @@ export async function searchImports(request: Request) {
   return json({
     songs: [...songs.values()],
     next: data && data.length > size ? offset + size : null,
+    ...(limited && { scope: limitedScope }),
   });
 }

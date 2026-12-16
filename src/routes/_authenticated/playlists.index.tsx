@@ -1,3 +1,6 @@
+import { LibrarySearch } from "@/components/library-search";
+import { PlaylistArtwork } from "@/components/playlist-artwork";
+import { useOwner,useSavedExclusions } from "@/lib/browser-library";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,10 +13,10 @@ import { Cover } from "@/components/player-ui";
 export const Route = createFileRoute("/_authenticated/playlists/")({
   head: () => ({
     meta: [
-      { title: "Playlists — tiksong" },
-      { name: "description", content: "Your custom playlists of saved TikTok sounds." },
-      { property: "og:title", content: "Playlists — tiksong" },
-      { property: "og:description", content: "Your custom playlists of saved TikTok sounds." },
+      { title: "Playlists — Nova" },
+      { name: "description", content: "Your playlists of saved music." },
+      { property: "og:title", content: "Playlists — Nova" },
+      { property: "og:description", content: "Your playlists of saved music." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -22,13 +25,14 @@ export const Route = createFileRoute("/_authenticated/playlists/")({
 });
 
 function PlaylistsPage() {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), owner = useOwner();
   const { data = [], isLoading } = useQuery(playlistsQuery);
   const { data: tracks = [] } = useQuery(tracksQuery);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const savedCount = tracks.filter((t) => !t.removed).length;
+  const excluded = useSavedExclusions();
+  const savedCount = tracks.filter(t => !t.removed && !excluded?.has(t.id)).length;
   const create = async () => {
     if (!name.trim() || submitting) return;
     setSubmitting(true);
@@ -50,6 +54,7 @@ function PlaylistsPage() {
         </div>
         <button className="playlist-compose" aria-expanded={creating} aria-controls="playlist-create" onClick={() => setCreating(!creating)}>{creating ? "Cancel" : "New playlist"}</button>
       </header>
+      <LibrarySearch />
       {creating && <form id="playlist-create" className="mt-5 flex gap-2" onSubmit={(event) => { event.preventDefault(); void create(); }}>
         <input autoFocus aria-label="New playlist name" value={name} onChange={(e) => setName(e.target.value)} placeholder="New playlist name" className="h-11 min-w-0 flex-1 rounded-xl bg-secondary px-3 text-sm font-medium outline-none placeholder:text-muted-foreground" />
         <button disabled={!name.trim() || submitting} className="flex h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Plus className="h-4 w-4" /> Create</button>
@@ -69,7 +74,7 @@ function PlaylistsPage() {
           const first = tracks.find((t) => t.id === p.track_ids[0]);
           return (
             <Link key={p.id} to="/playlists/$id" params={{ id: p.id }} className="flex items-center gap-3 rounded-xl py-2">
-              {first ? <Cover track={first} className="h-14 w-14 rounded-lg" /> : <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-secondary"><ListMusic className="h-5 w-5 text-muted-foreground" /></div>}
+              <PlaylistArtwork id={p.id} ownerId={owner} shared={p.is_public}>{first ? <Cover track={first} className="h-14 w-14 rounded-lg" /> : <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-secondary"><ListMusic className="h-5 w-5 text-muted-foreground" /></div>}</PlaylistArtwork>
               <div className="min-w-0">
                 <div className="type-song flex items-center gap-1.5 truncate">{p.name}{p.is_public && <Globe className="h-3.5 w-3.5 text-primary" />}</div>
                 <div className="type-meta">{p.track_ids.length} {p.track_ids.length === 1 ? "track" : "tracks"}</div>
@@ -98,7 +103,7 @@ export function SharedRow({ p }: { p: SharedPlaylist }) {
   const first = p.tracks[0];
   return (
     <Link to="/playlists/$id" params={{ id: p.id }} className="flex items-center gap-3 rounded-xl py-2">
-      {first ? <Cover track={first} className="h-14 w-14 rounded-lg" /> : <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-secondary"><ListMusic className="h-5 w-5 text-muted-foreground" /></div>}
+      <PlaylistArtwork id={p.id} ownerId={p.user_id} shared={p.is_public}>{first ? <Cover track={first} className="h-14 w-14 rounded-lg" /> : <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-secondary"><ListMusic className="h-5 w-5 text-muted-foreground" /></div>}</PlaylistArtwork>
       <div className="min-w-0">
         <div className="type-song truncate">{p.name}</div>
         <div className="type-meta truncate">by {p.owner?.display_name || p.owner?.username || "Listener"} · {p.tracks.length} tracks</div>

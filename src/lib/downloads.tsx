@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { Track } from "./tracks";
 import { extensionFor, getAllStored, putStored, removeOfflineTrack, saveOfflineTrack, updateStoredTags, withDeviceTags, type StoredTrack } from "./offline";
 import { deviceTags } from "./device-tags";
+import { downloadActivity, type DownloadBatch } from "@/mobile/download-activity";
 
 export type DlStatus = "queued" | "downloading" | "done" | "error";
 export type DlJob = { track: Track; status: DlStatus; progress: number; error?: string | undefined };
@@ -16,7 +17,7 @@ type Ctx = {
   bytes: number;
   isOffline: (id: string) => boolean;
   localUrl: (id: string) => { audio?: string | undefined; cover?: string | undefined };
-  download: (tracks: Track[]) => void;
+  download: (tracks: Track[], playlist?: string) => void;
   cancel: (id: string) => void;
   retry: (id: string) => void;
   remove: (id: string) => Promise<void>;
@@ -25,9 +26,10 @@ type Ctx = {
 
 const C = createContext<Ctx | null>(null);
 
-export function DownloadsProvider({ children }: { children: ReactNode }) {
+export function DownloadsProvider({ children, owner }: { children: ReactNode; owner?: string }) {
   const [stored, setStored] = useState<Record<string, StoredTrack>>({});
   const [jobs, setJobs] = useState<Record<string, DlJob>>({});
+  const [batch, setBatch] = useState<DownloadBatch | null>(null);
   const urls = useRef<Record<string, { audio?: string | undefined; cover?: string | undefined }>>({});
   const ctrls = useRef<Record<string, AbortController>>({});
   const queue = useRef<Track[]>([]);
@@ -37,7 +39,12 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    getAllStored().then(async (all) => {
+    getAllStored(owner).then(async (all) => {
+      if (owner && !localStorage.getItem("nova-offline-migrated:" + owner)) {
+        const legacy = (await getAllStored()).filter(s => s.track.audio_path.startsWith(owner + "/") && !all.some(a => a.track.id === s.track.id));
+        for (const song of legacy) { await putStored(song, owner); all.push(song); }
+        localStorage.setItem("nova-offline-migrated:" + owner, "1");
+      }
       if (!active) return;
       setStored(Object.fromEntries(all.map((s) => [s.track.id, s])));
       setLoading(false);
@@ -47,14 +54,16 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         const tags = await deviceTags(record.audio);
         if (!active) break;
         if (!tags) continue;
-        const updated = await updateStoredTags(record, tags).catch(() => undefined);
+        const updated = await updateStoredTags(record, tags, owner).catch(() => undefined);
         if (active && updated) setStored((prev) => prev[record.track.id] ? { ...prev, [record.track.id]: updated } : prev);
       }
-    }).catch(() => { if (active) setStorageError("Couldn’t open the downloads on this device. Reopen TikSong to try again."); })
+    }).catch(() => { if (active) setStorageError("Couldn’t open the downloads on this device. Reopen the app to try again."); })
       .finally(() => { if (active) setLoading(false); });
     const cache = urls.current;
     return () => {
       active = false;
+      queue.current = [];
+      Object.values(ctrls.current).forEach(controller => controller.abort());
       for (const [id, item] of Object.entries(cache)) {
         if (item.audio) URL.revokeObjectURL(item.audio);
         if (item.cover) URL.revokeObjectURL(item.cover);
@@ -78,7 +87,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       audio: file.slice(0, file.size, file.type), savedAt: now,
     };
     const tagged = withDeviceTags(record, await deviceTags(file));
-    await putStored(tagged);
+    await putStored(tagged, owner);
     setStored((prev) => ({ ...prev, [id]: tagged }));
   }, []);
 
@@ -104,7 +113,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       ctrls.current[t.id] = ctrl;
       patch(t.id, { status: "downloading", progress: 0, error: undefined });
       try {
-        const s = await saveOfflineTrack(t, ctrl.signal, (progress) => patch(t.id, { progress }));
+        // Keep rapid network chunks from triggering a full library render apiece.
+        let lastUpdate = 0;
+        const s = await saveOfflineTrack(t, ctrl.signal, (progress) => {
+          const now = performance.now();
+          if (progress < 1 && now - lastUpdate < 100) return;
+          lastUpdate = now;
+          patch(t.id, { progress });
+        }, owner);
         setStored((m) => ({ ...m, [t.id]: s }));
         patch(t.id, { status: "done", progress: 1 });
       } catch (e) {
@@ -117,14 +133,24 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     running.current = false;
   }, []);
 
-  const download = useCallback((tracks: Track[]) => {
+  const begin = useCallback((ids: string[], playlist?: string) => {
+    if (!owner) return;
+    const continuing = running.current || queue.current.length > 0;
+    setBatch(previous => {
+      if (continuing && previous) return { ids: [...new Set([...previous.ids, ...ids])] };
+      return playlist ? { ids, playlist } : { ids };
+    });
+  }, [owner]);
+
+  const download = useCallback((tracks: Track[], playlist?: string) => {
     const todo = tracks.filter((t) => !stored[t.id] && t.audioUrl && !queue.current.some((q) => q.id === t.id) && !ctrls.current[t.id]);
     if (!todo.length) { toast("Already downloaded"); return; }
     setJobs((j) => ({ ...j, ...Object.fromEntries(todo.map((t) => [t.id, { track: t, status: "queued" as const, progress: 0 }])) }));
+    begin(todo.map(t => t.id), playlist);
     queue.current.push(...todo);
-    toast(`Downloading ${todo.length} ${todo.length === 1 ? "track" : "tracks"}`);
+    if (!owner) toast(`Downloading ${todo.length} ${todo.length === 1 ? "track" : "tracks"}`);
     void pump();
-  }, [stored, pump]);
+  }, [stored, pump, begin, owner]);
 
   const cancel = useCallback((id: string) => {
     queue.current = queue.current.filter((q) => q.id !== id);
@@ -136,12 +162,13 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     const job = jobs[id];
     if (!job) return;
     patch(id, { status: "queued", progress: 0, error: undefined });
+    begin([id]);
     queue.current.push(job.track);
     void pump();
-  }, [jobs, pump]);
+  }, [jobs, pump, begin]);
 
   const remove = useCallback(async (id: string) => {
-    await removeOfflineTrack(id);
+    await removeOfflineTrack(id, owner);
     const u = urls.current[id];
     if (u?.audio) URL.revokeObjectURL(u.audio);
     if (u?.cover) URL.revokeObjectURL(u.cover);
@@ -164,10 +191,23 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     .sort((a, b) => b.savedAt - a.savedAt)
     .map((s) => ({ ...s.track, audioUrl: localUrl(s.track.id).audio, coverUrl: localUrl(s.track.id).cover }) as Track), [stored, localUrl]);
   const bytes = Object.values(stored).reduce((n, s) => n + s.audio.size + (s.cover?.size ?? 0), 0);
+  const activity = downloadActivity(batch, jobs);
+  useEffect(() => {
+    if (!batch || activity?.active) return;
+    const hide = setTimeout(() => setBatch(null), 3200);
+    return () => clearTimeout(hide);
+  }, [batch, activity?.active]);
 
   return (
     <C.Provider value={{ loading, storageError, addFile, jobs, offline, bytes, isOffline: (id) => !!stored[id], localUrl, download, cancel, retry, remove, saveToDevice }}>
       {children}
+      {activity && <div className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[70] mx-auto w-fit max-w-[90vw] overflow-hidden rounded-xl border border-border bg-card/95 px-4 py-2.5 text-sm shadow-lg backdrop-blur-md motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2">
+        <p className="truncate"><span role="status">{activity.text}</span> <span className="type-meta">{activity.detail}</span></p>
+        <div role="progressbar" aria-label="Download progress" aria-valuenow={Math.round(activity.progress * 100)} aria-valuemin={0} aria-valuemax={100}
+          className="absolute inset-x-0 bottom-0 h-0.5 bg-secondary">
+          <div className="h-full origin-left bg-primary motion-safe:transition-transform" style={{ transform: "scaleX(" + activity.progress + ")" }}/>
+        </div>
+      </div>}
     </C.Provider>
   );
 }

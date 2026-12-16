@@ -2,6 +2,7 @@
 @source "../src";
 @import "tw-animate-css";
 @import "./components/library-surfaces.css";
+@import "./components/web-shell.css";
 
 @custom-variant dark (&:is(.dark *));
 

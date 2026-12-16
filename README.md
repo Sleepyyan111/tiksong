@@ -1,10 +1,14 @@
-# Tiksong
+# Nova
 
-TikSong plays the sounds you save from TikTok and SoundCloud.
+Nova plays the music you save from TikTok and SoundCloud.
 
-This project was built with [Lovable](https://lovable.dev).
+[Open Nova on Netlify](https://nova-music-sleepy.netlify.app) · [Open the original Nova site](https://tiksong.lovable.app)
 
-**Live app**: https://tiksong.lovable.app
+## Web sign-in
+
+The Netlify site uses the existing Nova account database for email and password sign-in. Its Google button opens the original Nova site, where the registered Google broker can complete sign-in. Sessions belong to the origin that completes sign-in.
+
+To enable Google on Netlify itself, register the Netlify origin with the project's Lovable Google broker, set the Netlify build variable `VITE_GOOGLE_AUTH_MODE=broker`, and redeploy. Alternatively, configure the Google OAuth client and secret in Supabase Auth, add the Netlify URL to Supabase's allowed redirect URLs, and build with `VITE_GOOGLE_AUTH_MODE=supabase`. Store the provider secret only in the provider settings.
 
 ## Mobile downloads
 

@@ -51,6 +51,12 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const path = new URL(request.url).pathname;
+      if (path === "/nova-shell.html") {
+        // The authenticated layout is client-only. Render its generic initial
+        // document with zero cookies, query parameters or credentials.
+        const handler = await getServerEntry();
+        return handler.fetch(new Request(new URL("/", request.url)), env, ctx);
+      }
       if (path === "/api/music/soundcloud") {
         const { soundCloudRequest } = await import("./lib/soundcloud-api.server");
         return await soundCloudRequest(request);

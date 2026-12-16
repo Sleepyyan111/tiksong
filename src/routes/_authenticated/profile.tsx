@@ -14,10 +14,10 @@ import { tracksQuery } from "@/lib/tracks";
 export const Route = createFileRoute("/_authenticated/profile")({
   head: () => ({
     meta: [
-      { title: "Profile — tiksong" },
-      { name: "description", content: "Your tiksong profile, username and stats." },
-      { property: "og:title", content: "Profile — tiksong" },
-      { property: "og:description", content: "Your tiksong profile, username and stats." },
+      { title: "Profile — Nova" },
+      { name: "description", content: "Your Nova profile, username and stats." },
+      { property: "og:title", content: "Profile — Nova" },
+      { property: "og:description", content: "Your Nova profile, username and stats." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

@@ -4,8 +4,9 @@ import type { Track } from "./tracks";
 export function playbackSelection(id: string, library: Track[], active: Track[], context?: Track[]) {
   const candidates = context ?? (library.some((track) => track.id === id) ? library : active);
   const track = candidates.find((item) => item.id === id);
-  if (!track?.audioUrl) return null;
-  return { track, audioUrl: track.audioUrl, context: context ?? (library.some((item) => item.id === id) ? null : active) };
+  const audioUrl = track?.audioUrl || (track?.soundCloudStream ? track.source_url : undefined);
+  if (!track || !audioUrl) return null;
+  return { track, audioUrl, context: context ?? (library.some((item) => item.id === id) ? null : active) };
 }
 
 export function endVolume(volume: number, time: number, duration: number, enabled: boolean, seconds: number) {

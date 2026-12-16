@@ -13,13 +13,26 @@ export type StoredTrack = {
   tagsRead?: boolean;
 };
 
-function openDatabase(): Promise<IDBDatabase> {
+// Some WebKit storage backends accept ArrayBuffers but reject Blob values.
+// Both formats use the same keys so existing downloads survive an upgrade.
+type BinaryTrack = Omit<StoredTrack, "audio" | "cover"> & {
+  audio: ArrayBuffer; audioType: string; cover?: ArrayBuffer | undefined; coverType?: string | undefined;
+};
+type DiskTrack = StoredTrack | BinaryTrack;
+function restoreBlobs(record: DiskTrack): StoredTrack {
+  if (!("audioType" in record)) return record;
+  const { audio, audioType, cover, coverType, ...metadata } = record;
+  return { ...metadata, audio: new Blob([audio], {type: audioType}),
+    cover: cover ? new Blob([cover], {type: coverType || "image/jpeg"}) : undefined };
+}
+
+function openDatabase(owner?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("Offline storage is unavailable in this browser."));
       return;
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(owner ? DB_NAME + ":" + owner : DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME, { keyPath: "track.id" });
@@ -30,8 +43,8 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openDatabase();
+async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>, owner?: string): Promise<T> {
+  const db = await openDatabase(owner);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, mode);
     const request = action(tx.objectStore(STORE_NAME));
@@ -40,12 +53,13 @@ async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectS
   });
 }
 
-export function getAllStored(): Promise<StoredTrack[]> {
-  return withStore<StoredTrack[]>("readonly", (store) => store.getAll());
+export async function getAllStored(owner?: string): Promise<StoredTrack[]> {
+  return (await withStore<DiskTrack[]>("readonly", store => store.getAll(), owner)).map(restoreBlobs);
 }
 
-export function getOfflineTrack(id: string): Promise<StoredTrack | undefined> {
-  return withStore<StoredTrack | undefined>("readonly", (store) => store.get(id));
+export async function getOfflineTrack(id: string): Promise<StoredTrack | undefined> {
+  const record = await withStore<DiskTrack | undefined>("readonly", store => store.get(id));
+  return record && restoreBlobs(record);
 }
 
 /** Fetch with byte progress and cancel support. */
@@ -67,7 +81,7 @@ async function fetchBlob(url: string, signal: AbortSignal, onProgress?: (p: numb
   return new Blob(chunks as BlobPart[], { type: res.headers.get("content-type") ?? "audio/mpeg" });
 }
 
-export async function saveOfflineTrack(track: Track, signal: AbortSignal, onProgress?: (p: number) => void): Promise<StoredTrack> {
+export async function saveOfflineTrack(track: Track, signal: AbortSignal, onProgress?: (p: number) => void, owner?: string): Promise<StoredTrack> {
   if (!track.audioUrl) throw new Error("This track isn't available to download right now.");
   const audio = await fetchBlob(track.audioUrl, signal, onProgress);
   if (!audio.size) throw new Error("The downloaded audio file was empty.");
@@ -76,12 +90,19 @@ export async function saveOfflineTrack(track: Track, signal: AbortSignal, onProg
   const { audioUrl: _a, coverUrl: _c, ...metadata } = track;
   const stored: StoredTrack = { track: metadata, audio, cover, savedAt: Date.now() };
   signal.throwIfAborted();
-  await putStored(stored);
+  await putStored(stored, owner);
   return stored;
 }
 
-export async function putStored(record: StoredTrack) {
-  await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
+export async function putStored(record: StoredTrack, owner?: string) {
+  try {
+    await withStore<IDBValidKey>("readwrite", store => store.put(record), owner);
+  } catch (error) {
+    if (!(error instanceof Error) || !/blob|clone/i.test(error.name+" "+error.message)) throw error;
+    const bytes: BinaryTrack = { ...record, audio: await record.audio.arrayBuffer(), audioType: record.audio.type,
+      cover: await record.cover?.arrayBuffer(), coverType: record.cover?.type };
+    await withStore<IDBValidKey>("readwrite", store => store.put(bytes), owner);
+  }
 }
 
 export function withDeviceTags(record: StoredTrack, tags: Awaited<ReturnType<typeof deviceTags>>): StoredTrack {
@@ -92,24 +113,26 @@ export function withDeviceTags(record: StoredTrack, tags: Awaited<ReturnType<typ
 }
 
 /** Recheck the record inside the write transaction so a concurrent deletion wins. */
-export async function updateStoredTags(original: StoredTrack, tags: NonNullable<Awaited<ReturnType<typeof deviceTags>>>) {
+export async function updateStoredTags(original: StoredTrack, tags: NonNullable<Awaited<ReturnType<typeof deviceTags>>>, owner?: string) {
+  const coverBytes = await tags.cover?.arrayBuffer();
   let updated: StoredTrack | undefined;
   await withStore("readwrite", (store) => {
     const request = store.openCursor(original.track.id);
     request.onsuccess = () => {
       const cursor = request.result;
-      const record = cursor?.value as StoredTrack | undefined;
+      const record = cursor?.value as DiskTrack | undefined;
       if (!cursor || !record || record.tagsRead || record.savedAt !== original.savedAt) return;
-      updated = withDeviceTags(record, tags);
-      cursor.update(updated);
+      updated = withDeviceTags(restoreBlobs(record), tags);
+      cursor.update("audioType" in record ? {...record, track:updated.track, tagsRead:true,
+        cover:record.cover ?? coverBytes, coverType:record.coverType ?? tags.cover?.type} : updated);
     };
     return request;
-  });
+  }, owner);
   return updated;
 }
 
-export async function removeOfflineTrack(id: string): Promise<void> {
-  await withStore<undefined>("readwrite", (store) => store.delete(id));
+export async function removeOfflineTrack(id: string, owner?: string): Promise<void> {
+  await withStore<undefined>("readwrite", (store) => store.delete(id), owner);
 }
 
 /** File extension matching the real audio type — never a fake rename. */

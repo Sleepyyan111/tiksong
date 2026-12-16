@@ -1,0 +1,94 @@
+@font-face {
+  font-family: Manrope;
+  src: url("/brand/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+.nova-sidebar { display: none; }
+.nova-signin { min-height: 100svh; display: grid; }
+.nova-signin-art { display: none; }
+.nova-signin-content { display: flex; padding: max(40px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom)); }
+.nova-signin-form { width: min(100%, 360px); margin: auto; }
+.nova-signin-identity { text-align: center; margin-bottom: 28px; }
+.nova-signin-identity img { width: 76px; height: 76px; border-radius: 18px; margin: 0 auto 15px; }
+.nova-auth-mobile-title { display: block; }
+.nova-auth-desktop-title { display: none; }
+.nova-signin input { border: 1px solid var(--border); }
+.nova-signin input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+@media (min-width: 860px) {
+  .nova-signin { grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); }
+  .nova-signin-art {
+    display: grid;
+    place-items: center;
+    position: relative;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+    background: radial-gradient(ellipse at 50% 48%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 49%),
+      linear-gradient(140deg, var(--secondary), var(--background));
+  }
+  .nova-waves { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--muted-foreground); }
+  .nova-art-identity { position: relative; display: grid; place-items: center; font-weight: 750; font-size: 42px; letter-spacing: -.05em; }
+  .nova-art-identity img { width: clamp(150px, 17vw, 226px); height: auto; margin-bottom: -12px; }
+  .nova-signin-identity { text-align: left; }
+  .nova-signin-identity img, .nova-auth-mobile-title { display: none; }
+  .nova-auth-desktop-title { display: block; }
+  .nova-workspace { --nav-width: clamp(188px, 18vw, 245px); padding-left: var(--nav-width); }
+  .nova-workspace > nav { display: none; }
+  .nova-workspace main.nova-main { max-width: 70rem; padding: 32px clamp(24px, 4vw, 64px) 118px; }
+  .nova-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--nav-width);
+    display: flex;
+    flex-direction: column;
+    padding: 26px 14px 18px;
+    background: color-mix(in srgb, var(--background) 76%, var(--card));
+    border-right: 1px solid var(--border);
+    z-index: 20;
+  }
+  .nova-wordmark { display: flex; align-items: center; gap: 11px; width: fit-content; margin: 0 10px 24px; font-size: 21px; font-weight: 750; letter-spacing: -.045em; }
+  .nova-wordmark img { border-radius: 9px; }
+  .nova-sidebar nav { display: grid; align-content: start; gap: 3px; }
+  .nova-sidebar :is(nav a, .nova-sidebar-settings) { display: flex; align-items: center; gap: 11px; min-height: 41px; padding: 8px 13px; border-radius: 10px; font-size: .865rem; font-weight: 600; color: var(--muted-foreground); }
+  .nova-sidebar a svg { width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.75; }
+  .nova-sidebar :is(nav a, .nova-sidebar-settings):is(:hover, [data-status="active"]) { background:var(--secondary); color:var(--foreground); }
+  .nova-sidebar a:focus-visible { outline: 2px solid var(--ring); }
+  .nova-sidebar h2 { margin: 28px 13px 10px; }
+  .nova-playlists { overflow-y: auto; flex: 1; min-height: 0; }
+  .nova-playlists span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nova-sidebar-settings { margin-top: 16px; }
+}
+@media (min-width: 860px) and (prefers-reduced-motion: no-preference) {
+  .nova-sidebar a { transition: background-color 140ms, color 140ms; }
+}
+
+.nova-downloads { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px 16px; padding: 10px 12px; }
+.nova-signin-form .nova-downloads { margin-top: 20px; border-top: 1px solid var(--border); }
+.nova-downloads a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: .79rem; font-weight: 600; color: var(--muted-foreground); }
+.nova-downloads a:hover, .nova-downloads a:focus-visible { color: var(--foreground); }
+.nova-downloads svg { width: 15px; height: 15px; }
+
+.nova-wide-transport { position: fixed; z-index: 30; bottom: 0; left: var(--nav-width); right: 0; padding: 8px 14px 12px; }
+.nova-wide-bar { max-width: 76rem; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 1.35fr) minmax(114px, .7fr); align-items: center; gap: 20px; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent); border-radius: calc(var(--radius) + 2px); background: color-mix(in srgb, var(--artwork-color,var(--card)) 9%, color-mix(in srgb, var(--card) 90%, transparent)); backdrop-filter: blur(18px); }
+.nova-control { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--muted-foreground); }
+.nova-control:hover { background: var(--secondary); color: var(--foreground); }
+.nova-control[aria-pressed="true"] { color: var(--primary); }
+.nova-control-primary, .nova-control-primary:hover { background: var(--primary); color: var(--primary-foreground); }
+.nova-control svg { width: 17px; height: 17px; }
+.nova-timeline { display: grid; align-items: center; grid-template-columns: 2.8rem 1fr 2.8rem; gap: 4px; font-size: .69rem; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.nova-timeline span:last-child { text-align: right; }
+.nova-volume { justify-self: end; display: flex; align-items: center; gap: 7px; width: min(100%, 130px); }
+.nova-volume button { flex-shrink: 0; }
+
+html[data-nova-scheme] {
+  --card: color-mix(in srgb, var(--background) 94%, var(--foreground));
+  --secondary: color-mix(in srgb, var(--background) 89%, var(--foreground));
+  --muted: color-mix(in srgb, var(--background) 94%, var(--foreground));
+  --surface: color-mix(in srgb, var(--background) 97%, var(--foreground));
+  --accent: color-mix(in srgb, var(--background) 84%, var(--foreground));
+  --popover: var(--card);
+  --glass: color-mix(in srgb, var(--card) 86%, transparent);
+}

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useSettings } from "@/lib/settings";
 import {
-  ChevronDown, Link2, ListMusic, UserRound, Pause, Play, Repeat, Repeat1, Settings, Shuffle, SkipBack, SkipForward, Volume2, Music2, History, Download, CheckCircle2,
+  ChevronDown, Link2, ListMusic, UserRound, Pause, Play, Repeat, Repeat1, Settings, Shuffle, SkipBack, SkipForward, Volume2, Music2, History, Download, CheckCircle2, Loader2,
 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,7 @@ export function MiniPlayer() {
               <div className="type-meta truncate">{p.current.artist ?? p.current.creator}</div>
             </div>
           </button>
+          {p.current.soundCloudStream && <a className="type-meta underline" href={p.current.source_url} target="_blank" rel="noopener noreferrer">SoundCloud</a>}
           <button aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle} className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground">
             {p.playing ? <Pause className="h-6 w-6 fill-current" /> : <Play className="h-6 w-6 fill-current" />}
           </button>
@@ -96,6 +97,24 @@ export function BottomNav() {
   );
 }
 
+export function DownloadPlaylistButton({ tracks, name, disabled = false }: { tracks: Track[]; name: string; disabled?: boolean }) {
+  const dl = useDownloads();
+  const active = tracks.filter(track => {
+    const status = dl.jobs[track.id]?.status;
+    return status === "queued" || status === "downloading";
+  });
+  const complete = tracks.length > 0 && tracks.every(track => dl.isOffline(track.id));
+  const pending = tracks.filter(track => track.audioUrl && !track.soundCloudStream && !dl.isOffline(track.id));
+  const label = active.length ? "Cancel playlist download" : complete ? "Playlist downloaded" : "Download playlist";
+  return (
+    <button aria-label={label} title={label} disabled={!active.length && (disabled || !pending.length)}
+      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"
+      onClick={() => active.length ? active.forEach(track => dl.cancel(track.id)) : dl.download(pending, name)}>
+      {active.length ? <Loader2 className="size-5 motion-safe:animate-spin" /> : complete ? <CheckCircle2 className="size-5" /> : <Download className="size-4" />}
+    </button>
+  );
+}
+
 export function DownloadButton({ track, className }: { track: Track; className?: string }) {
   const dl = useDownloads();
   const job = dl.jobs[track.id];
@@ -109,12 +128,7 @@ export function DownloadButton({ track, className }: { track: Track; className?:
   if (job && job.status !== "error") {
     return (
       <button aria-label="Cancel download" onClick={() => dl.cancel(track.id)} className={cn("p-2 text-primary", className)}>
-        <span className="relative block h-5 w-5">
-          <svg viewBox="0 0 20 20" className="h-5 w-5 -rotate-90">
-            <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="2.5" />
-            <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={50.3} strokeDashoffset={50.3 * (1 - job.progress)} />
-          </svg>
-        </span>
+        <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
       </button>
     );
   }
@@ -161,7 +175,7 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
           <button aria-label="Close" onClick={() => p.setNowPlayingOpen(false)} className="-ml-2 p-2">
             <ChevronDown className="h-7 w-7" />
           </button>
-          <span className="type-caption">{deviceOnly ? "Playing from Saved" : "Playing from Song"}</span>
+          {t?.soundCloudStream ? <a href={t.source_url} target="_blank" rel="noopener noreferrer" className="type-caption underline">Playing from SoundCloud</a> : <span className="type-caption">{deviceOnly ? "Playing from Saved" : "Playing from Song"}</span>}
           <button aria-label="Queue" onClick={() => setShowQueue((s) => !s)} className={cn("-mr-2 p-2", showQueue && "text-primary")}>
             <ListMusic className="h-6 w-6" />
           </button>
@@ -171,7 +185,7 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
           <div className="player-queue mt-4 flex-1 overflow-y-auto">
             <div className="type-section mb-3">Up next</div>
             {p.queue.map((q) => (
-              <button key={q.id} onClick={() => p.playTrack(q.id)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-accent/60">
+              <button key={q.id} disabled={p.unavailableStreams?.has(q.id)} onClick={() => p.playTrack(q.id, p.queue)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-accent/60 disabled:opacity-45">
                 <Cover track={q} className="h-10 w-10 shrink-0 rounded-md" />
                 <div className="min-w-0 flex-1">
                   <div className={cn("type-song truncate", q.id === t?.id && "text-primary")}>{q.title}</div>
@@ -194,7 +208,7 @@ export function NowPlaying({ deviceOnly = false }: { deviceOnly?: boolean }) {
           <div className="text-[1.375rem] font-bold leading-tight tracking-[-0.02em] line-clamp-2">{t?.title ?? "Nothing playing"}</div>
           <div className="type-body mt-1 text-muted-foreground truncate">{t?.artist ?? t?.creator ?? ""}</div>
         </div>
-        {t && !deviceOnly && <div className="-mr-2 -mt-10 flex justify-end"><DownloadButton track={t} /></div>}
+        {t && !t.soundCloudStream && !deviceOnly && <div className="-mr-2 -mt-10 flex justify-end"><DownloadButton track={t} /></div>}
 
         <div className="mt-6">
           <Slider thumbLabel="Playback position" className="min-h-8" value={[p.time]} max={p.duration || 1} step={0.1} onValueChange={([v]) => p.seek(v ?? 0)} />

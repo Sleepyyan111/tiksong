@@ -4,12 +4,13 @@ import { tracksQuery, type Track } from "./tracks";
 import { useSettings } from "./settings";
 import { useDownloads } from "./downloads";
 import { playbackSelection } from "./playback";
+import { SoundCloudPlayback } from "./soundcloud-playback";
 import { PlaybackOutput } from "./playback-output";
 import { applyCoverColor } from "./cover-color";
 import { publishMediaMetadata } from "./media-artwork";
 
 type Repeat = "off" | "all" | "one";
-type PlayerCtx = {
+export type PlayerCtx = {
   queue: Track[];
   current: Track | null;
   playing: boolean;
@@ -19,9 +20,11 @@ type PlayerCtx = {
   shuffle: boolean;
   repeat: Repeat;
   error: string | null;
+  unavailableStreams?: ReadonlySet<string>;
   nowPlayingOpen: boolean;
   setNowPlayingOpen: (v: boolean) => void;
-  playTrack: (id: string, context?: Track[]) => void;
+  playTrack: (id: string, context?: Track[], toggleIfCurrent?: boolean) => void;
+  restoreTrack?: (tracks: Track[]) => void;
   toggle: () => void;
   next: () => void;
   skipTrack: (direction: 1 | -1) => void;
@@ -32,7 +35,7 @@ type PlayerCtx = {
   cycleRepeat: () => void;
 };
 
-const Ctx = createContext<PlayerCtx | null>(null);
+export const PlayerContext = createContext<PlayerCtx | null>(null);
 const KEY = "tm-player";
 
 export function PlayerProvider({ children, deviceOnly = false }: { children: ReactNode; deviceOnly?: boolean }) {
@@ -56,7 +59,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   const queue = useMemo(() => {
     if (!contextQueue) return libraryQueue;
     const lib = new Map(libraryQueue.map((t) => [t.id, t]));
-    return contextQueue.map((t) => lib.get(t.id) ?? t).filter((t) => t.audioUrl);
+    return contextQueue.map((t) => lib.get(t.id) ?? t).filter((t) => t.audioUrl || t.soundCloudStream);
   }, [contextQueue, libraryQueue]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -68,6 +71,9 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   const [repeat, setRepeat] = useState<Repeat>("off");
   const [error, setError] = useState<string | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const cloud = useRef<SoundCloudPlayback | null>(null);
+  const [unavailableStreams, setUnavailableStreams] = useState<Set<string>>(new Set());
+  const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const restoredTime = useRef<number | null>(null);
   const [restored, setRestored] = useState(false);
   const storageKey = deviceOnly ? "tm-device-player" : KEY;
@@ -159,6 +165,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
 
   useEffect(() => {
     if (audioRef.current) output.current?.update(audioRef.current);
+    cloud.current?.setVolume(volume);
   }, [volume, settings.crossfade, settings.crossfadeSeconds]);
 
   useEffect(() => {
@@ -184,11 +191,42 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     return () => active.removeEventListener("playing", prepare);
   }, [deviceOnly, queue, current?.id, shuffle, dl.localUrl]);
 
-  const playTrack = useCallback((id: string, context?: Track[]) => {
+  const playTrack = useCallback((id: string, context?: Track[], toggleIfCurrent = false) => {
     const previous = audioRef.current;
     const selection = playbackSelection(id, libraryQueue, queue, context);
-    if (!previous || !selection?.track.audioUrl) return;
+    if (!previous || !selection) return;
     const t = selection.track;
+    // Keep an already-open recording and adopt the search queue for subsequent skips.
+    if (toggleIfCurrent && loadedId.current === t.id && (cloud.current || (t.audioUrl && previous.src && !previous.error))) {
+      setContextQueue(selection.context);
+      if (cloud.current) {
+        if (playing) cloud.current.pause(); else cloud.current.play();
+      } else if (previous.paused) playAudio(previous).catch(e => setError(e.message));
+      else previous.pause();
+      return;
+    }
+    cloud.current?.close(); cloud.current = null;
+    if (t.soundCloudStream) {
+      previous.pause();
+      loadedId.current = t.id;
+      restoredTime.current = null;
+      setContextQueue(selection.context);
+      setCurrentId(t.id); setTime(0); setDuration(t.duration || 0); setPlaying(false); setError(null);
+      cloud.current = new SoundCloudPlayback(t.source_url, preferences.current.volume, {
+        state: setPlaying, progress: setTime, duration: setDuration, finish: () => handlers.current.onEnded(),
+        error(message, refused) {
+          cloud.current = null; setPlaying(false); setError(message);
+          if (!refused) return;
+          setUnavailableStreams(old => new Set(old).add(t.id));
+          clearTimeout(retryTimers.current.get(t.id));
+          retryTimers.current.set(t.id, setTimeout(() => {
+            retryTimers.current.delete(t.id);
+            setUnavailableStreams(old => { const next = new Set(old); next.delete(t.id); return next; });
+          }, 600000));
+        },
+      });
+      return;
+    }
     const url = dl.localUrl(t.id).audio ?? selection.audioUrl;
     const prepared = deviceOnly && pair.current.find((element) =>
       element !== previous && element.getAttribute("src") === url && !element.error &&
@@ -215,28 +253,26 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
         });
       } else setError(e.message);
     });
-  }, [deviceOnly, queue, libraryQueue, dl.localUrl]);
+  }, [deviceOnly, queue, libraryQueue, dl.localUrl, playing]);
 
   const pickNext = useCallback(
     (dir: 1 | -1, auto = false) => {
       if (!queue.length) return null;
       if (auto && repeat === "one" && current) return current.id;
-      if (shuffle && queue.length > 1) {
-        let n: Track | undefined;
-        do n = queue[Math.floor(Math.random() * queue.length)];
-        while (n?.id === current?.id);
-        return n?.id ?? null;
+      if (shuffle) {
+        const choices = queue.filter(t => t.id !== current?.id && !unavailableStreams.has(t.id));
+        if (choices.length) return choices[Math.floor(Math.random() * choices.length)]!.id;
       }
-      const i = queue.findIndex((t) => t.id === current?.id);
-      let j = i + dir;
-      if (j >= queue.length) {
-        if (auto && repeat === "off") return null;
-        j = 0;
+      const index = queue.findIndex((t) => t.id === current?.id);
+      for (let step = 1; step <= queue.length; step++) {
+        const raw = index + step * dir;
+        if (auto && repeat === "off" && raw >= queue.length) return null;
+        const item = queue[(raw + queue.length) % queue.length];
+        if (item && !unavailableStreams.has(item.id)) return item.id;
       }
-      if (j < 0) j = queue.length - 1;
-      return queue[j]?.id ?? null;
+      return null;
     },
-    [queue, current, shuffle, repeat],
+    [queue, current, shuffle, repeat, unavailableStreams],
   );
 
   const skipTrack = useCallback((direction: 1 | -1) => {
@@ -247,14 +283,15 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
 
   const prev = useCallback(() => {
     const a = audioRef.current;
-    if (a && a.currentTime > 3) {
+    if (cloud.current && time > 3) { cloud.current.seek(0); setTime(0); return; }
+    if (!current?.soundCloudStream && a && a.currentTime > 3) {
       a.currentTime = 0;
       output.current?.update(a);
       setTime(0);
       return;
     }
     skipTrack(-1);
-  }, [skipTrack]);
+  }, [skipTrack, time, current]);
 
   const toggle = useCallback(() => {
     const a = audioRef.current;
@@ -263,11 +300,18 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
       if (queue[0]) playTrack(queue[0].id);
       return;
     }
+    if (current.soundCloudStream) {
+      if (!cloud.current) playTrack(current.id, contextQueue ?? undefined);
+      else if (playing) cloud.current.pause();
+      else cloud.current.play();
+      return;
+    }
     if (a.paused) playAudio(a).catch((e) => setError(e.message));
     else a.pause();
-  }, [current, queue, playTrack]);
+  }, [current, queue, playTrack, contextQueue, playing]);
 
   const seek = useCallback((t: number) => {
+    if (cloud.current) { cloud.current.seek(t); setTime(t); return; }
     if (audioRef.current) {
       const a = audioRef.current;
       const target = Math.max(0, Math.min(t, Number.isFinite(a.duration) ? a.duration : t));
@@ -280,7 +324,9 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
   handlers.current.onEnded = () => {
     const id = pickNext(1, true);
     if (id) {
-      if (id === current?.id && audioRef.current) {
+      if (id === current?.id && cloud.current) {
+        cloud.current.seek(0); setTime(0); cloud.current.play();
+      } else if (id === current?.id && audioRef.current) {
         audioRef.current.currentTime = 0;
         playAudio(audioRef.current).catch((e) => setError(e.message));
       } else playTrack(id, contextQueue ?? undefined);
@@ -289,7 +335,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
 
   useEffect(() => {
     const cleanups = pair.current.map((a) => {
-    const live = () => audioRef.current === a;
+    const live = () => !cloud.current && audioRef.current === a;
     const onTime = () => { if (live()) setTime(a.currentTime); };
     const onDur = () => live() && setDuration(a.duration || 0);
     const onPlay = () => live() && setPlaying(true);
@@ -318,6 +364,8 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     };
     });
     return () => {
+      cloud.current?.close(); cloud.current = null;
+      retryTimers.current.forEach(clearTimeout); retryTimers.current.clear();
       cleanups.forEach((c) => c());
       pair.current.forEach((a) => { a.pause(); a.removeAttribute("src"); a.load(); });
       output.current?.dispose();
@@ -339,12 +387,12 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     if (!("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
     ms.playbackState = playing ? "playing" : "paused";
-    ms.setActionHandler("play", () => { if (audioRef.current) playAudio(audioRef.current).catch((e) => setError(e.message)); });
-    ms.setActionHandler("pause", () => audioRef.current?.pause());
+    ms.setActionHandler("play", () => { if (!playing) toggle(); });
+    ms.setActionHandler("pause", () => { if (playing) toggle(); });
     ms.setActionHandler("nexttrack", next);
     ms.setActionHandler("previoustrack", prev);
     ms.setActionHandler("seekto", (d) => d.seekTime != null && seek(d.seekTime));
-  }, [playing, next, prev, seek]);
+  }, [playing, next, prev, seek, toggle]);
 
   useEffect(() => {
     if (!("mediaSession" in navigator) || !duration) return;
@@ -363,6 +411,7 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     shuffle,
     repeat,
     error,
+    unavailableStreams,
     nowPlayingOpen,
     setNowPlayingOpen,
     playTrack,
@@ -375,11 +424,11 @@ export function PlayerProvider({ children, deviceOnly = false }: { children: Rea
     toggleShuffle: () => setShuffle((s) => !s),
     cycleRepeat: () => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off")),
   };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }
 
 export function usePlayer() {
-  const c = useContext(Ctx);
+  const c = useContext(PlayerContext);
   if (!c) throw new Error("usePlayer outside provider");
   return c;
 }

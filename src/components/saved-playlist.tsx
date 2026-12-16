@@ -1,3 +1,4 @@
+import { useOnline, useSavedExclusions } from "@/lib/browser-library";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { supabase } from "@/integrations/supabase/client";
 import { tracksQuery, type Track } from "@/lib/tracks";
 import { usePlayer } from "@/lib/player";
-import { Cover, DownloadButton, Equalizer } from "@/components/player-ui";
+import { Cover, DownloadButton, DownloadPlaylistButton, Equalizer } from "@/components/player-ui";
 import { formatTime } from "@/lib/tiktok-url";
 import { cn } from "@/lib/utils";
 import { useDownloads } from "@/lib/downloads";
@@ -22,7 +23,10 @@ export function SavedPlaylist() {
   const player = usePlayer();
   const dl = useDownloads();
   const [q, setQ] = useState("");
-  const tracks = useMemo(() => data.filter((t) => !t.removed), [data]);
+  const excluded = useSavedExclusions(), online = useOnline();
+  const tracks = useMemo(() => data.filter(t => !t.removed && !excluded?.has(t.id)), [data, excluded]);
+  const playable = tracks.filter(t => online || dl.isOffline(t.id));
+  const currentHere = !!player.current && playable.some(t => t.id === player.current?.id) && player.queue.length === playable.length && player.queue.every((t,i) => t.id === playable[i]?.id);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return s ? tracks.filter((t) => `${t.title} ${t.artist ?? ""} ${t.creator ?? ""}`.toLowerCase().includes(s)) : tracks;
@@ -89,19 +93,17 @@ export function SavedPlaylist() {
       {tracks.length > 0 && (
         <div className="mt-5 flex gap-2">
           <Button variant="ghost"
-            onClick={() => { const first = tracks[0]; if (player.current) player.toggle(); else if (first) player.playTrack(first.id, tracks); }}
+            disabled={!playable.length} onClick={() => { const first = playable[0]; if (currentHere) player.toggle(); else if (first) player.playTrack(first.id, playable); }}
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
           >
-            {player.playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />} {player.playing ? "Pause" : "Play"}
+            {currentHere && player.playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />} {currentHere && player.playing ? "Pause" : "Play"}
           </Button>
-          <Button variant="ghost" aria-label="Download all" onClick={() => dl.download(tracks)} className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-primary">
-            <Download className="h-4 w-4" />
-          </Button>
+          <DownloadPlaylistButton tracks={tracks} name="Saved" disabled={!online} />
           <Button variant="ghost"
             onClick={() => {
               if (!player.shuffle) player.toggleShuffle();
-              const selected = tracks[Math.floor(Math.random() * tracks.length)];
-              if (selected) player.playTrack(selected.id, tracks);
+              const selected = playable[Math.floor(Math.random() * playable.length)];
+              if (selected) player.playTrack(selected.id, playable);
             }}
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-secondary text-sm font-semibold text-primary"
           >
@@ -141,7 +143,7 @@ export function SavedPlaylist() {
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={shown.map((t) => t.id)} strategy={verticalListSortingStrategy}>
               {shown.map((t) => (
-                <Row key={t.id} track={t} disabled={!!q} onRemove={() => remove(t)} />
+                <Row key={t.id} track={t} queue={playable} unavailable={!online && !dl.isOffline(t.id)} disabled={!!q} onRemove={() => remove(t)} />
               ))}
             </SortableContext>
           </DndContext>
@@ -151,7 +153,7 @@ export function SavedPlaylist() {
   );
 }
 
-function Row({ track, disabled, onRemove }: { track: Track; disabled: boolean; onRemove: () => void }) {
+function Row({ track, queue, unavailable, disabled, onRemove }: { track: Track; queue: Track[]; unavailable: boolean; disabled: boolean; onRemove: () => void }) {
   const p = usePlayer();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: track.id, disabled });
   const active = p.current?.id === track.id;
@@ -161,7 +163,7 @@ function Row({ track, disabled, onRemove }: { track: Track; disabled: boolean; o
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("group flex items-center gap-3 rounded-xl py-2 pl-1", isDragging && "relative z-10 bg-card")}
     >
-      <Button variant="ghost" className="flex h-auto min-w-0 flex-1 items-center justify-start gap-3 p-0 text-left" onClick={() => (active ? p.setNowPlayingOpen(true) : p.playTrack(track.id))}>
+      <Button variant="ghost" disabled={unavailable} title={unavailable ? "Available online" : undefined} className="flex h-auto min-w-0 flex-1 items-center justify-start gap-3 p-0 text-left" onClick={() => (active ? p.setNowPlayingOpen(true) : p.playTrack(track.id, queue))}>
         <div className="relative">
           <Cover track={track} className="h-12 w-12 shrink-0 rounded-lg" />
           {active && p.playing && (

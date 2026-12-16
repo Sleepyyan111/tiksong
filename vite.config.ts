@@ -8,11 +8,17 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { offlineShell } from "./build/offline-shell";
 
+const netlify = process.env["NITRO_PRESET"] === "netlify";
 export default defineConfig({
+  plugins: [offlineShell()],
+  ...(netlify && {
+    nitro: { preset: "netlify", output: { publicDir: "{{ rootDir }}/dist/web" } },
+  }),
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
-    server: { entry: "server" },
+    server: { entry: netlify ? "netlify-server" : "server" },
   },
 });

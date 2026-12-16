@@ -94,6 +94,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         root.style.removeProperty("--primary-foreground");
       }
       const bg = BACKGROUNDS.find((b) => b.id === settings.background);
+      root.toggleAttribute("data-nova-scheme", Boolean(bg?.dark));
       const v = bg ? (dark ? bg.dark : bg.light) : null;
       if (v) root.style.setProperty("--background", v);
       else root.style.removeProperty("--background");

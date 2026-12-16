@@ -15,6 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SettingsProvider } from "@/lib/settings";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { recordAccess, selectListener } from "@/lib/browser-library";
 
 function NotFoundComponent() {
   return (
@@ -57,21 +58,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#141416" },
+      { name: "theme-color", content: "#191a1d" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { title: "tiksong — your TikTok sounds" },
-      { name: "description", content: "A personal music player for the sounds you find on TikTok." },
-      { property: "og:title", content: "tiksong — your TikTok sounds" },
-      { property: "og:description", content: "A personal music player for the sounds you find on TikTok." },
+      { title: "Nova — your music library" },
+      { name: "description", content: "Search music, save songs to playlists, and listen across your devices." },
+      { property: "og:title", content: "Nova — your music library" },
+      { property: "og:description", content: "Search music, save songs to playlists, and listen across your devices." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" },
+      { rel: "preload", as: "font", type: "font/ttf", href: "/brand/Manrope.ttf", crossOrigin: "anonymous" },
       { rel: "stylesheet", href: appCss },
+      { rel: "apple-touch-icon", href: "/brand/nova-180.png" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
@@ -100,11 +100,14 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    if (import.meta.env.PROD && "serviceWorker" in navigator)
+      void navigator.serviceWorker.register("/nova-sw.js").catch(() => {});
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_OUT") { recordAccess("", false); selectListener(queryClient, ""); queryClient.clear(); }
       router.invalidate();
-      if (event === "SIGNED_OUT") queryClient.clear();
-      else queryClient.invalidateQueries();
+      if (session) selectListener(queryClient, session.user.id);
+      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);

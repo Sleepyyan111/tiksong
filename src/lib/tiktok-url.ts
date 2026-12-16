@@ -13,14 +13,49 @@ export function extractTikTokUrl(input: string): string | null {
   return PATTERNS.some((p) => p.test(url)) ? url : null;
 }
 
-const SC = /^https?:\/\/((www\.|m\.)?soundcloud\.com\/[\w-]+\/[\w-]+|on\.soundcloud\.com\/[\w-]+)/i;
-
 /** Returns a SoundCloud track link found in the text, normalised to https without tracking params. */
 export function extractSoundCloudUrl(input: string): string | null {
-  const match = input.match(/https?:\/\/[^\s]+/);
-  if (!match) return null;
-  const url = match[0].replace(/[),.]+$/, "").split("?")[0]!.replace(/^http:/, "https:").replace("//m.soundcloud", "//soundcloud");
-  return SC.test(url) && !/\/sets\//.test(url) ? url : null;
+  for (const [raw] of input.matchAll(/https?:\/\/[^\s<>"’”]+/gi)) {
+    try {
+      const link = new URL(raw.replace(/[),.!\]]+$/, ""));
+      if (link.username || link.password || link.port || link.searchParams.has("secret_token"))
+        continue;
+      const path = link.pathname.replace(/\/+$/, "");
+      if (link.hostname === "on.soundcloud.com" && /^\/[\w-]+$/.test(path))
+        return "https://on.soundcloud.com" + path;
+      if (
+        /^(?:www\.|m\.)?soundcloud\.com$/.test(link.hostname) &&
+        /^\/[\w-]+\/[\w-]+$/.test(path) &&
+        !/^\/(?:search|discover|you|stations|sets|charts|tags)\//i.test(path) &&
+        !/\/sets$/i.test(path)
+      )
+        return "https://soundcloud.com" + path;
+    } catch {
+      /* Ignore unrelated malformed links in shared text. */
+    }
+  }
+  return null;
+}
+
+export function extractSpotifyUrl(input: string): string | null {
+  const uri = input.trim().match(/^spotify:track:([a-zA-Z0-9]{22})$/);
+  if (uri) return "https://open.spotify.com/track/" + uri[1];
+  for (const [raw] of input.matchAll(/https?:\/\/[^\s<>"’”]+/gi)) {
+    try {
+      const link = new URL(raw.replace(/[),.!\]]+$/, ""));
+      if (link.username || link.password || link.port) continue;
+      if (link.hostname === "spotify.link" && /^\/[\w-]+\/?$/.test(link.pathname))
+        return "https://spotify.link" + link.pathname.replace(/\/$/, "");
+      const track = link.pathname.match(
+        /^\/(?:intl-[a-z]{2,3}\/)?(?:embed\/)?track\/([a-z0-9]{22})\/?$/i,
+      );
+      if (link.hostname === "open.spotify.com" && track)
+        return "https://open.spotify.com/track/" + track[1];
+    } catch {
+      /* A share can contain unrelated text before the actual track. */
+    }
+  }
+  return null;
 }
 
 export function formatTime(sec: number) {

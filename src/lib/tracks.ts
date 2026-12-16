@@ -15,6 +15,7 @@ export type Track = {
   removed: boolean;
   created_at: string;
   audioUrl?: string | undefined;
+  soundCloudStream?: boolean;
   coverUrl?: string | undefined;
 };
 

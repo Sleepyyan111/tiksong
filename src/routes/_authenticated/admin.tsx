@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myStatusQuery, RoleBadge, type Role } from "@/lib/roles";
 import { signTracks, type Track } from "@/lib/tracks";
 import { usePlayer } from "@/lib/player";
+import { useOnline } from "@/lib/browser-library";
 import { AvatarImg } from "@/components/avatar-img";
 import { cn } from "@/lib/utils";
 import {
@@ -17,10 +18,10 @@ import {
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [
-      { title: "Moderation — tiksong" },
-      { name: "description", content: "Owner dashboard and admin panel for tiksong." },
-      { property: "og:title", content: "Moderation — tiksong" },
-      { property: "og:description", content: "Owner dashboard and admin panel for tiksong." },
+      { title: "Moderation — Nova" },
+      { name: "description", content: "Owner dashboard and admin panel for Nova." },
+      { property: "og:title", content: "Moderation — Nova" },
+      { property: "og:description", content: "Owner dashboard and admin panel for Nova." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -31,19 +32,24 @@ export const Route = createFileRoute("/_authenticated/admin")({
 type StaffUser = { id: string; email: string | null; username: string | null; display_name: string | null; avatar_url: string | null; role: Role; banned: boolean; track_count: number; created_at: string };
 
 function AdminPage() {
-  const { data: me, isLoading } = useQuery(myStatusQuery);
+  const online = useOnline();
+  const { data: me, isLoading } = useQuery({ ...myStatusQuery, enabled: online });
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const isStaff = me?.role === "owner" || me?.role === "admin";
   const users = useQuery({
     queryKey: ["staff-users", q],
-    enabled: isStaff,
+    enabled: isStaff && online,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("staff_list_users", { _q: q.trim() });
       if (error) throw error;
       return (data ?? []) as StaffUser[];
     },
   });
+  if (!online) return <section className="pt-6">
+    <h1 className="type-large">{me?.role === "admin" ? "Admin Panel" : "Owner Dashboard"}</h1>
+    <p role="status" className="type-meta mt-3">Currently offline</p>
+  </section>;
   if (isLoading) return null;
   if (!isStaff) return <p className="type-meta py-20 text-center">You don't have access to this page.</p>;
   const owner = me!.role === "owner";
