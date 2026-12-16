@@ -83,6 +83,24 @@
 .nova-volume { justify-self: end; display: flex; align-items: center; gap: 7px; width: min(100%, 130px); }
 .nova-volume button { flex-shrink: 0; }
 
+/* Hosted footers stay tappable below the app's fixed player and navigation. */
+body:has(#lovable-badge:not([hidden], [style*="display: none"])) { --nova-host-footer: 56px; }
+body:has(#nl-badge-frame:not([hidden], [style*="display: none"])) { --nova-host-footer: 64px; }
+.nova-signin-content { padding-bottom: max(32px, env(safe-area-inset-bottom), var(--nova-host-footer, 0px)); }
+.nova-workspace .now-playing[aria-hidden="false"] { bottom: var(--nova-host-footer, 0px); }
+.nova-workspace .nova-wide-transport { bottom: var(--nova-host-footer, 0px); }
+@media (min-width: 860px) {
+  .nova-workspace main.nova-main { padding-bottom: calc(118px + var(--nova-host-footer, 0px)); }
+}
+@media (max-width: 859.98px) {
+  .nova-workspace > nav {
+    bottom: var(--nova-host-footer, 0px);
+    padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--nova-host-footer, 0px)));
+  }
+  .nova-workspace .mini-player { bottom: calc(68px + max(env(safe-area-inset-bottom), var(--nova-host-footer, 0px))); }
+  .nova-workspace main.nova-main { padding-bottom: calc(11rem + var(--nova-host-footer, 0px)); }
+}
+
 html[data-nova-scheme] {
   --card: color-mix(in srgb, var(--background) 94%, var(--foreground));
   --secondary: color-mix(in srgb, var(--background) 89%, var(--foreground));
